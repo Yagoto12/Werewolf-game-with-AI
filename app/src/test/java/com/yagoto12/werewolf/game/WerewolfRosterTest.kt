@@ -1,9 +1,14 @@
 package com.yagoto12.werewolf.game
 
+import com.yagoto12.werewolf.llm.DeviceRamTier
 import com.yagoto12.werewolf.llm.GemmaModelConfig
+import com.yagoto12.werewolf.net.MultiplayerCodec
+import com.yagoto12.werewolf.net.NfcHandshakePayload
+import com.yagoto12.werewolf.net.WerewolfNfcProtocol
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -20,6 +25,26 @@ class WerewolfRosterTest {
         assertEquals(1, players.count { it.role == Role.WEREWOLF })
         assertEquals(4, players.count { it.role == Role.VILLAGER })
         assertTrue(players.all { it.isAlive })
+    }
+
+    @Test
+    fun twoPlayerRosterCreatesHostGuestAndRemainingAi() {
+        val config = GameConfig(totalPlayers = 6, werewolfCount = 2, seerCount = 1)
+        val players = WerewolfRoster.createPlayers(
+            config = config,
+            customAiNames = WerewolfRoster.DEFAULT_AI_NAMES,
+            random = Random(12),
+            includeGuest = true,
+            hostName = "親タロウ",
+            guestName = "子ハナコ"
+        )
+        assertEquals(6, players.size)
+        assertEquals(2, players.count { it.isHuman })
+        assertEquals(4, players.count { !it.isHuman })
+        assertEquals("親タロウ", players.first { it.id == WerewolfRoster.HOST_PLAYER_ID }.name)
+        assertEquals("子ハナコ", players.first { it.id == WerewolfRoster.GUEST_PLAYER_ID }.name)
+        assertEquals(2, players.count { it.role == Role.WEREWOLF })
+        assertEquals(1, players.count { it.role == Role.SEER })
     }
 
     @Test
@@ -130,29 +155,65 @@ class WerewolfRosterTest {
     }
 
     @Test
-    fun learningLogicIncludesInitialSeerAndBluffTacticsEvenAtZeroGames() {
+    fun learningLogicMergesBothPlayersAndAddsOnlineLessons() {
         val initialPrompt = AiLearningSnapshot().buildPromptSection()
         assertTrue(initialPrompt.contains("2日目の朝"))
         assertTrue(initialPrompt.contains("占い師"))
         assertTrue(initialPrompt.contains("嘘"))
 
-        var snapshot = AiLearningSnapshot()
-        for (i in 1..8) {
-            val winner = if (i % 2 == 0) Winner.VILLAGERS else Winner.WEREWOLF
-            snapshot = AiLearningLogic.recordMatch(snapshot, winner, "教訓 $i")
-        }
-        assertEquals(8, snapshot.totalGames)
-        assertEquals(4, snapshot.villagerWins)
-        assertEquals(4, snapshot.werewolfWins)
-        assertEquals(AiLearningLogic.MAX_LESSONS, snapshot.lessons.size)
-        assertEquals("教訓 8", snapshot.lessons.first())
-        assertTrue(snapshot.buildPromptSection().contains("累計8戦"))
+        var host = AiLearningSnapshot()
+        host = AiLearningLogic.recordMatch(host, Winner.VILLAGERS, "親機の教訓A")
+        host = AiLearningLogic.addOnlineLesson(host, "占いCOは早い方が強い")
+
+        var guest = AiLearningSnapshot()
+        guest = AiLearningLogic.recordMatch(guest, Winner.WEREWOLF, "子機の教訓B")
+
+        val merged = AiLearningLogic.merge(host, guest)
+        assertEquals(2, merged.totalGames)
+        assertEquals(1, merged.villagerWins)
+        assertEquals(1, merged.werewolfWins)
+        assertTrue(merged.lessons.any { it.contains("親機の教訓A") })
+        assertTrue(merged.lessons.any { it.contains("子機の教訓B") })
+        assertTrue(merged.lessons.any { it.startsWith("[オンライン観察]") })
     }
 
     @Test
-    fun ramDetectionUnlocksE4BAt12GbClassOnly() {
+    fun ramTierDetectsGuestOnlyE2BAndE4B() {
+        assertEquals(DeviceRamTier.GUEST_ONLY, GemmaModelConfig.getRamTier(4_000_000_000L))
+        assertFalse(GemmaModelConfig.supportsAnyModel(4_000_000_000L))
+
+        assertEquals(DeviceRamTier.E2B_ONLY, GemmaModelConfig.getRamTier(8_000_000_000L))
+        assertTrue(GemmaModelConfig.supportsAnyModel(8_000_000_000L))
         assertFalse(GemmaModelConfig.supportsE4B(8_000_000_000L))
+
+        assertEquals(DeviceRamTier.E4B_SUPPORTED, GemmaModelConfig.getRamTier(11_500_000_000L))
         assertTrue(GemmaModelConfig.supportsE4B(11_500_000_000L))
         assertTrue(GemmaModelConfig.supportsE4B(16_000_000_000L))
+    }
+
+    @Test
+    fun nfcProtocolAndGuestMaskingWork() {
+        val select = WerewolfNfcProtocol.buildSelectApdu()
+        assertTrue(WerewolfNfcProtocol.isSelectAidCommand(select))
+
+        val payload = NfcHandshakePayload(ip = "192.168.1.42", port = 45678, hostName = "タロウ")
+        val manual = NfcHandshakePayload.parseManualAddress("192.168.1.42:45678")
+        assertNotNull(manual)
+        assertEquals("192.168.1.42", manual?.ip)
+        assertEquals(45678, manual?.port)
+        assertEquals("192.168.1.42:45678", payload.toAddressString())
+
+        val players = listOf(
+            Player(WerewolfRoster.HOST_PLAYER_ID, "親", true, "", Role.WEREWOLF, true),
+            Player(WerewolfRoster.GUEST_PLAYER_ID, "子", true, "", Role.VILLAGER, true),
+            Player("ai_1", "アリス", false, "", Role.SEER, true)
+        )
+        val maskedDuringGame = MultiplayerCodec.maskPlayersForGuest(players, GamePhase.DAY_DISCUSSION)
+        assertEquals(Role.VILLAGER, maskedDuringGame.first { it.id == WerewolfRoster.HOST_PLAYER_ID }.role)
+        assertEquals(Role.VILLAGER, maskedDuringGame.first { it.id == "ai_1" }.role)
+
+        val revealedAtEnd = MultiplayerCodec.maskPlayersForGuest(players, GamePhase.GAME_OVER)
+        assertEquals(Role.WEREWOLF, revealedAtEnd.first { it.id == WerewolfRoster.HOST_PLAYER_ID }.role)
+        assertEquals(Role.SEER, revealedAtEnd.first { it.id == "ai_1" }.role)
     }
 }

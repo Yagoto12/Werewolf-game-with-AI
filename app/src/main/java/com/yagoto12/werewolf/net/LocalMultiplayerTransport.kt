@@ -1,0 +1,379 @@
+package com.yagoto12.werewolf.net
+
+import com.yagoto12.werewolf.game.AiLearningLogic
+import com.yagoto12.werewolf.game.AiLearningSnapshot
+import com.yagoto12.werewolf.game.GameConfig
+import com.yagoto12.werewolf.game.GameLogEntry
+import com.yagoto12.werewolf.game.GamePhase
+import com.yagoto12.werewolf.game.LogEntryType
+import com.yagoto12.werewolf.game.NightSubPhase
+import com.yagoto12.werewolf.game.Player
+import com.yagoto12.werewolf.game.Role
+import com.yagoto12.werewolf.game.SeerResult
+import com.yagoto12.werewolf.game.WerewolfRoster
+import com.yagoto12.werewolf.game.Winner
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.BufferedReader
+import java.io.BufferedWriter
+import java.io.InputStreamReader
+import java.io.OutputStreamWriter
+import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+
+data class GuestSyncState(
+    val config: GameConfig = GameConfig(),
+    val phase: GamePhase = GamePhase.START,
+    val nightSubPhase: NightSubPhase = NightSubPhase.NONE,
+    val day: Int = 1,
+    val players: List<Player> = emptyList(),
+    val logs: List<GameLogEntry> = emptyList(),
+    val guestSeerResults: List<SeerResult> = emptyList(),
+    val isAiThinking: Boolean = false,
+    val activeSpeakerName: String? = null,
+    val guestHasVoted: Boolean = false,
+    val isAutoChatEnabled: Boolean = true,
+    val winner: Winner? = null,
+    val isLearning: Boolean = false,
+    val latestGameLesson: String? = null,
+    val mergedLearning: AiLearningSnapshot = AiLearningSnapshot()
+)
+
+object MultiplayerCodec {
+
+    fun encodeEnvelope(type: String, payload: JSONObject): String {
+        return JSONObject().apply {
+            put("type", type)
+            put("payload", payload)
+        }.toString()
+    }
+
+    fun decodeEnvelope(line: String): Pair<String, JSONObject>? {
+        return try {
+            val obj = JSONObject(line)
+            val type = obj.optString("type")
+            val payload = obj.optJSONObject("payload") ?: JSONObject()
+            if (type.isEmpty()) null else type to payload
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Masks secret roles when sending state to the Guest so the Guest cannot peek at
+     * other players' roles before GAME_OVER. If the Guest is a Werewolf, fellow
+     * werewolves remain visible so wolves can coordinate.
+     */
+    fun maskPlayersForGuest(
+        players: List<Player>,
+        phase: GamePhase
+    ): List<Player> {
+        if (phase == GamePhase.GAME_OVER) return players
+        val guestRole = players.firstOrNull { it.id == WerewolfRoster.GUEST_PLAYER_ID }?.role
+        val guestIsWolf = guestRole == Role.WEREWOLF
+        return players.map { p ->
+            when {
+                p.id == WerewolfRoster.GUEST_PLAYER_ID -> p
+                guestIsWolf && p.role == Role.WEREWOLF -> p
+                else -> p.copy(role = Role.VILLAGER)
+            }
+        }
+    }
+
+    fun encodeGuestState(state: GuestSyncState): JSONObject {
+        val maskedPlayers = maskPlayersForGuest(state.players, state.phase)
+        return JSONObject().apply {
+            put("totalPlayers", state.config.safeTotalPlayers)
+            put("werewolfCount", state.config.safeWerewolfCount)
+            put("seerCount", state.config.safeSeerCount)
+            put("phase", state.phase.name)
+            put("nightSubPhase", state.nightSubPhase.name)
+            put("day", state.day)
+            put("isAiThinking", state.isAiThinking)
+            put("activeSpeakerName", state.activeSpeakerName ?: "")
+            put("guestHasVoted", state.guestHasVoted)
+            put("isAutoChatEnabled", state.isAutoChatEnabled)
+            put("winner", state.winner?.name ?: "")
+            put("isLearning", state.isLearning)
+            put("latestGameLesson", state.latestGameLesson ?: "")
+            put("mergedLearning", AiLearningLogic.toJsonString(state.mergedLearning))
+
+            put("players", JSONArray().apply {
+                maskedPlayers.forEach { p ->
+                    put(JSONObject().apply {
+                        put("id", p.id)
+                        put("name", p.name)
+                        put("isHuman", p.isHuman)
+                        put("role", p.role.name)
+                        put("isAlive", p.isAlive)
+                        put("colorIdx", p.avatarColorIndex)
+                    })
+                }
+            })
+
+            // Filter out host-only SEER_RESULT entries before sending to Guest
+            put("logs", JSONArray().apply {
+                state.logs.forEach { entry ->
+                    put(JSONObject().apply {
+                        put("id", entry.id)
+                        put("type", entry.type.name)
+                        put("speakerName", entry.speakerName ?: "")
+                        put("speakerId", entry.speakerId ?: "")
+                        put("text", entry.text)
+                        put("isStreaming", entry.isStreaming)
+                    })
+                }
+            })
+
+            put("guestSeerResults", JSONArray().apply {
+                state.guestSeerResults.forEach { r ->
+                    put(JSONObject().apply {
+                        put("day", r.day)
+                        put("targetId", r.targetId)
+                        put("targetName", r.targetName)
+                        put("isWerewolf", r.isWerewolf)
+                    })
+                }
+            })
+        }
+    }
+
+    fun decodeGuestState(obj: JSONObject): GuestSyncState {
+        val config = GameConfig(
+            totalPlayers = obj.optInt("totalPlayers", 5),
+            werewolfCount = obj.optInt("werewolfCount", 1),
+            seerCount = obj.optInt("seerCount", 1)
+        )
+        val phase = runCatching { GamePhase.valueOf(obj.optString("phase")) }
+            .getOrDefault(GamePhase.START)
+        val nightSubPhase = runCatching { NightSubPhase.valueOf(obj.optString("nightSubPhase")) }
+            .getOrDefault(NightSubPhase.NONE)
+        val winner = obj.optString("winner").takeIf { it.isNotBlank() }?.let {
+            runCatching { Winner.valueOf(it) }.getOrNull()
+        }
+
+        val playersArr = obj.optJSONArray("players") ?: JSONArray()
+        val players = buildList {
+            for (i in 0 until playersArr.length()) {
+                val p = playersArr.optJSONObject(i) ?: continue
+                add(
+                    Player(
+                        id = p.optString("id"),
+                        name = p.optString("name"),
+                        isHuman = p.optBoolean("isHuman", false),
+                        personality = "",
+                        role = runCatching { Role.valueOf(p.optString("role")) }.getOrDefault(Role.VILLAGER),
+                        isAlive = p.optBoolean("isAlive", true),
+                        avatarColorIndex = p.optInt("colorIdx", 0)
+                    )
+                )
+            }
+        }
+
+        val logsArr = obj.optJSONArray("logs") ?: JSONArray()
+        val logs = buildList {
+            for (i in 0 until logsArr.length()) {
+                val e = logsArr.optJSONObject(i) ?: continue
+                add(
+                    GameLogEntry(
+                        id = e.optLong("id", i.toLong()),
+                        type = runCatching { LogEntryType.valueOf(e.optString("type")) }
+                            .getOrDefault(LogEntryType.SYSTEM),
+                        speakerName = e.optString("speakerName").takeIf { it.isNotBlank() },
+                        speakerId = e.optString("speakerId").takeIf { it.isNotBlank() },
+                        text = e.optString("text"),
+                        isStreaming = e.optBoolean("isStreaming", false)
+                    )
+                )
+            }
+        }
+
+        val seerArr = obj.optJSONArray("guestSeerResults") ?: JSONArray()
+        val seerResults = buildList {
+            for (i in 0 until seerArr.length()) {
+                val r = seerArr.optJSONObject(i) ?: continue
+                add(
+                    SeerResult(
+                        day = r.optInt("day", 1),
+                        targetId = r.optString("targetId"),
+                        targetName = r.optString("targetName"),
+                        isWerewolf = r.optBoolean("isWerewolf", false)
+                    )
+                )
+            }
+        }
+
+        return GuestSyncState(
+            config = config,
+            phase = phase,
+            nightSubPhase = nightSubPhase,
+            day = obj.optInt("day", 1),
+            players = players,
+            logs = logs,
+            guestSeerResults = seerResults,
+            isAiThinking = obj.optBoolean("isAiThinking", false),
+            activeSpeakerName = obj.optString("activeSpeakerName").takeIf { it.isNotBlank() },
+            guestHasVoted = obj.optBoolean("guestHasVoted", false),
+            isAutoChatEnabled = obj.optBoolean("isAutoChatEnabled", true),
+            winner = winner,
+            isLearning = obj.optBoolean("isLearning", false),
+            latestGameLesson = obj.optString("latestGameLesson").takeIf { it.isNotBlank() },
+            mergedLearning = AiLearningLogic.fromJsonString(obj.optString("mergedLearning"))
+        )
+    }
+}
+
+class HostServer(
+    private val onClientConnected: () -> Unit,
+    private val onMessage: (type: String, payload: JSONObject) -> Unit,
+    private val onDisconnected: (reason: String) -> Unit
+) {
+    private val running = AtomicBoolean(false)
+    private val sendExecutor = Executors.newSingleThreadExecutor()
+    private var serverSocket: ServerSocket? = null
+    private var clientSocket: Socket? = null
+    private var writer: BufferedWriter? = null
+    private var acceptThread: Thread? = null
+
+    val isClientConnected: Boolean
+        get() = clientSocket?.isConnected == true && clientSocket?.isClosed == false
+
+    fun start(): Int {
+        close()
+        val server = ServerSocket(0)
+        serverSocket = server
+        running.set(true)
+        acceptThread = Thread {
+            try {
+                val socket = server.accept()
+                if (!running.get()) {
+                    socket.close()
+                    return@Thread
+                }
+                socket.tcpNoDelay = true
+                clientSocket = socket
+                writer = BufferedWriter(OutputStreamWriter(socket.getOutputStream(), Charsets.UTF_8))
+                onClientConnected()
+
+                val reader = BufferedReader(InputStreamReader(socket.getInputStream(), Charsets.UTF_8))
+                while (running.get()) {
+                    val line = reader.readLine() ?: break
+                    val envelope = MultiplayerCodec.decodeEnvelope(line) ?: continue
+                    onMessage(envelope.first, envelope.second)
+                }
+                if (running.get()) {
+                    onDisconnected("子機との接続が切れました。")
+                }
+            } catch (e: Exception) {
+                if (running.get()) {
+                    onDisconnected("通信エラー: ${e.message ?: "切断"}")
+                }
+            }
+        }.apply {
+            isDaemon = true
+            start()
+        }
+        return server.localPort
+    }
+
+    fun send(type: String, payload: JSONObject = JSONObject()) {
+        if (!isClientConnected) return
+        val line = MultiplayerCodec.encodeEnvelope(type, payload)
+        sendExecutor.execute {
+            try {
+                writer?.apply {
+                    write(line)
+                    newLine()
+                    flush()
+                }
+            } catch (_: Exception) {
+                if (running.get()) {
+                    onDisconnected("送信に失敗しました。")
+                }
+            }
+        }
+    }
+
+    fun close() {
+        running.set(false)
+        runCatching { clientSocket?.close() }
+        runCatching { serverSocket?.close() }
+        clientSocket = null
+        serverSocket = null
+        writer = null
+    }
+}
+
+class GuestClient(
+    private val onConnected: () -> Unit,
+    private val onMessage: (type: String, payload: JSONObject) -> Unit,
+    private val onDisconnected: (reason: String) -> Unit
+) {
+    private val running = AtomicBoolean(false)
+    private val sendExecutor = Executors.newSingleThreadExecutor()
+    private var socket: Socket? = null
+    private var writer: BufferedWriter? = null
+    private var readThread: Thread? = null
+
+    val isConnected: Boolean
+        get() = socket?.isConnected == true && socket?.isClosed == false
+
+    fun connect(ip: String, port: Int) {
+        close()
+        running.set(true)
+        readThread = Thread {
+            try {
+                val s = Socket()
+                s.connect(InetSocketAddress(ip, port), 5000)
+                s.tcpNoDelay = true
+                socket = s
+                writer = BufferedWriter(OutputStreamWriter(s.getOutputStream(), Charsets.UTF_8))
+                onConnected()
+
+                val reader = BufferedReader(InputStreamReader(s.getInputStream(), Charsets.UTF_8))
+                while (running.get()) {
+                    val line = reader.readLine() ?: break
+                    val envelope = MultiplayerCodec.decodeEnvelope(line) ?: continue
+                    onMessage(envelope.first, envelope.second)
+                }
+                if (running.get()) {
+                    onDisconnected("親機との接続が切れました。")
+                }
+            } catch (e: Exception) {
+                if (running.get()) {
+                    onDisconnected("親機に接続できませんでした: ${e.message ?: "不明なエラー"}")
+                }
+            }
+        }.apply {
+            isDaemon = true
+            start()
+        }
+    }
+
+    fun send(type: String, payload: JSONObject = JSONObject()) {
+        val line = MultiplayerCodec.encodeEnvelope(type, payload)
+        sendExecutor.execute {
+            try {
+                writer?.apply {
+                    write(line)
+                    newLine()
+                    flush()
+                }
+            } catch (_: Exception) {
+                if (running.get()) {
+                    onDisconnected("送信に失敗しました。")
+                }
+            }
+        }
+    }
+
+    fun close() {
+        running.set(false)
+        runCatching { socket?.close() }
+        socket = null
+        writer = null
+    }
+}

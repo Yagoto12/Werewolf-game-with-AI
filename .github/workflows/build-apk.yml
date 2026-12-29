@@ -30,9 +30,9 @@ jobs:
       - name: Create Release and Upload APK
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.3.0
-          name: "v1.3.0 - 占いCO/騙り・1〜3秒テンポ・CPU名編集・E4B対応"
-          body: "占い師2日目朝CO＆人狼の稀な占い師騙りの初期学習 / 1〜3秒の発言間隔(ツッコミ時は短縮) / CPU名前カスタマイズ / カジュアル口調 / 12GB以上RAMでGemma 4 E4B選択対応 (versionCode=4 / 上書き更新対応)"
+          tag_name: v1.4.0
+          name: "v1.4.0 - オンライン観察学習・NFC 2人通信・RAM別制限対応"
+          body: "人狼オンライン観察＆特徴学習 / 2台ローカル通信(NFC NameDrop風タッチ接続・親機AI思考・2人の学習データ統合) / メモリ不足端末の子機専用化 (versionCode=5 / 上書き更新対応)"
           files: app/build/outputs/apk/debug/app-debug.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

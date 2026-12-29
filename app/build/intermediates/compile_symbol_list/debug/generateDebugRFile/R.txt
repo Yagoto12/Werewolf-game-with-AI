@@ -1,2 +1,4 @@
 int string app_name 0x0
+int string nfc_service_description 0x0
 int style Theme_WerewolfGameWithAI 0x0
+int xml apduservice 0x0

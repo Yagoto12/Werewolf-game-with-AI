@@ -10,9 +10,17 @@ import com.google.ai.edge.litertlm.ConversationConfig
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.SamplerConfig
+import com.yagoto12.werewolf.llm.DeviceRamTier
 import com.yagoto12.werewolf.llm.GemmaModelConfig
 import com.yagoto12.werewolf.llm.GemmaModelVariant
 import com.yagoto12.werewolf.llm.ModelDownloader
+import com.yagoto12.werewolf.net.GuestClient
+import com.yagoto12.werewolf.net.GuestSyncState
+import com.yagoto12.werewolf.net.HostServer
+import com.yagoto12.werewolf.net.MultiplayerCodec
+import com.yagoto12.werewolf.net.NetworkUtils
+import com.yagoto12.werewolf.net.NfcHandshakePayload
+import com.yagoto12.werewolf.net.WerewolfHceService
 import com.yagoto12.werewolf.ui.chat.LlmBackendType
 import com.yagoto12.werewolf.ui.chat.ModelStatus
 import kotlinx.coroutines.CoroutineScope
@@ -29,6 +37,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import org.json.JSONObject
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
@@ -39,8 +48,15 @@ data class WerewolfUiState(
     val modelStatus: ModelStatus = ModelStatus.Checking,
     val selectedModel: GemmaModelVariant = GemmaModelVariant.E2B,
     val totalRamBytes: Long = 0L,
-    val isE4BSupported: Boolean = false,
+    val ramTier: DeviceRamTier = DeviceRamTier.E2B_ONLY,
     val selectedBackend: LlmBackendType = LlmBackendType.GPU,
+    val multiplayerMode: MultiplayerMode = MultiplayerMode.SOLO,
+    val isHostWaiting: Boolean = false,
+    val isGuestConnected: Boolean = false,
+    val hostAddressText: String? = null,
+    val connectedPartnerName: String? = null,
+    val connectionStatusMessage: String? = null,
+    val myPlayerName: String = "あなた",
     val config: GameConfig = GameConfig(),
     val customCpuNames: List<String> = WerewolfRoster.DEFAULT_AI_NAMES,
     val phase: GamePhase = GamePhase.START,
@@ -52,27 +68,53 @@ data class WerewolfUiState(
     val isAutoChatEnabled: Boolean = true,
     val isAiThinking: Boolean = false,
     val activeSpeakerName: String? = null,
+    val myHasVoted: Boolean = false,
     val winner: Winner? = null,
     val learning: AiLearningSnapshot = AiLearningSnapshot(),
+    val mergedMatchLearning: AiLearningSnapshot? = null,
     val isLearning: Boolean = false,
     val latestGameLesson: String? = null,
+    val isAnalyzingOnline: Boolean = false,
+    val onlineLearnResult: String? = null,
     val errorMessage: String? = null
 ) {
+    val canHostOrSolo: Boolean
+        get() = ramTier != DeviceRamTier.GUEST_ONLY
+
+    val isE4BSupported: Boolean
+        get() = ramTier == DeviceRamTier.E4B_SUPPORTED
+
+    val isGuest: Boolean
+        get() = multiplayerMode == MultiplayerMode.GUEST
+
+    val isHostMultiplayer: Boolean
+        get() = multiplayerMode == MultiplayerMode.HOST
+
+    val myPlayerId: String
+        get() = if (isGuest) WerewolfRoster.GUEST_PLAYER_ID else WerewolfRoster.HOST_PLAYER_ID
+
+    val myPlayer: Player?
+        get() = players.firstOrNull { it.id == myPlayerId }
+
+    // Compatibility alias
     val humanPlayer: Player?
-        get() = players.firstOrNull { it.isHuman }
+        get() = myPlayer
 
     val alivePlayers: List<Player>
         get() = players.filter { it.isAlive }
 
-    val humanSeerResults: List<SeerResult>
-        get() = humanPlayer?.let { seerResultsByPlayer[it.id] }.orEmpty()
+    val mySeerResults: List<SeerResult>
+        get() = seerResultsByPlayer[myPlayerId].orEmpty()
 
     val fellowWerewolves: List<Player>
         get() {
-            val human = humanPlayer ?: return emptyList()
-            if (human.role != Role.WEREWOLF) return emptyList()
-            return players.filter { it.role == Role.WEREWOLF && !it.isHuman }
+            val me = myPlayer ?: return emptyList()
+            if (me.role != Role.WEREWOLF) return emptyList()
+            return players.filter { it.role == Role.WEREWOLF && it.id != me.id }
         }
+
+    val effectiveLearning: AiLearningSnapshot
+        get() = mergedMatchLearning ?: learning
 }
 
 class WerewolfViewModel(application: Application) : AndroidViewModel(application) {
@@ -91,13 +133,24 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
     private var autoDiscussionJob: Job? = null
     private val logIdGen = AtomicLong(1L)
 
+    // Multiplayer networking
+    private var hostServer: HostServer? = null
+    private var guestClient: GuestClient? = null
+    private var guestNameOnHost: String = "ゲスト"
+    private var guestLearningOnHost: AiLearningSnapshot = AiLearningSnapshot()
+    private val pendingHumanVotes = mutableMapOf<String, String>()
+    private var hostHasVoted: Boolean = false
+    private var guestHasVoted: Boolean = false
+    private var guestVisibleLogs = mutableListOf<GameLogEntry>()
+    private var guestNightSubPhase: NightSubPhase = NightSubPhase.NONE
+    private var lastGuestStreamPushMs: Long = 0L
+
     @Volatile
     private var lastSpeakerId: String? = null
 
     @Volatile
     private var lastSpeechText: String? = null
 
-    // Secret per-match tactical flags
     @Volatile
     private var fakeSeerWolfId: String? = null
 
@@ -113,28 +166,42 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
 
     init {
         val totalRam = GemmaModelConfig.getTotalRamBytes(application)
-        val e4bSupported = GemmaModelConfig.supportsE4B(totalRam)
+        val ramTier = GemmaModelConfig.getRamTier(totalRam)
         val savedModel = learningStore.loadSelectedModel()
-        val initialModel = if (savedModel == GemmaModelVariant.E4B && !e4bSupported) {
-            GemmaModelVariant.E2B
-        } else {
-            savedModel
+        val initialModel = when {
+            ramTier == DeviceRamTier.GUEST_ONLY -> GemmaModelVariant.E2B
+            savedModel == GemmaModelVariant.E4B && ramTier != DeviceRamTier.E4B_SUPPORTED -> GemmaModelVariant.E2B
+            else -> savedModel
         }
 
         _uiState = MutableStateFlow(
             WerewolfUiState(
+                modelStatus = if (ramTier == DeviceRamTier.GUEST_ONLY) {
+                    ModelStatus.NotDownloaded
+                } else {
+                    ModelStatus.Checking
+                },
                 selectedModel = initialModel,
                 totalRamBytes = totalRam,
-                isE4BSupported = e4bSupported,
+                ramTier = ramTier,
+                multiplayerMode = if (ramTier == DeviceRamTier.GUEST_ONLY) {
+                    MultiplayerMode.GUEST
+                } else {
+                    MultiplayerMode.SOLO
+                },
+                myPlayerName = learningStore.loadMyPlayerName(),
                 customCpuNames = learningStore.loadCpuNames(),
                 learning = learningStore.load()
             )
         )
         uiState = _uiState.asStateFlow()
-        checkAndLoadModel()
+
+        if (ramTier != DeviceRamTier.GUEST_ONLY) {
+            checkAndLoadModel()
+        }
     }
 
-    // --- Game Config & CPU Name Controls ---
+    // --- Game Config & Names ---
 
     fun updateTotalPlayers(count: Int) {
         val safe = count.coerceIn(5, 8)
@@ -149,6 +216,15 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
     fun updateSeerCount(count: Int) {
         val safe = count.coerceIn(0, 1)
         _uiState.update { it.copy(config = it.config.copy(seerCount = safe)) }
+    }
+
+    fun updateMyPlayerName(newName: String) {
+        val cleaned = newName.trim().take(12).ifEmpty { "あなた" }
+        learningStore.saveMyPlayerName(cleaned)
+        _uiState.update { it.copy(myPlayerName = cleaned) }
+        if (_uiState.value.isHostMultiplayer && _uiState.value.isHostWaiting) {
+            refreshHostNfcPayload()
+        }
     }
 
     fun updateCpuName(index: Int, newName: String) {
@@ -168,12 +244,407 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
 
     fun resetLearning() {
         val cleared = learningStore.clear()
-        _uiState.update { it.copy(learning = cleared, latestGameLesson = null) }
+        _uiState.update {
+            it.copy(
+                learning = cleared,
+                mergedMatchLearning = null,
+                latestGameLesson = null,
+                onlineLearnResult = null
+            )
+        }
+    }
+
+    // --- Mode Selection & NFC/LAN Multiplayer ---
+
+    fun selectSoloMode() {
+        if (!_uiState.value.canHostOrSolo) return
+        disconnectMultiplayer()
+        _uiState.update {
+            it.copy(
+                multiplayerMode = MultiplayerMode.SOLO,
+                connectionStatusMessage = null,
+                mergedMatchLearning = null,
+                errorMessage = null
+            )
+        }
+    }
+
+    fun startHostMode() {
+        if (!_uiState.value.canHostOrSolo) return
+        disconnectMultiplayer()
+        val server = HostServer(
+            onClientConnected = {
+                _uiState.update {
+                    it.copy(
+                        isHostWaiting = false,
+                        isGuestConnected = true,
+                        connectionStatusMessage = "子機が接続されました！データ交換中..."
+                    )
+                }
+            },
+            onMessage = { type, payload -> handleHostIncoming(type, payload) },
+            onDisconnected = { reason ->
+                _uiState.update {
+                    it.copy(
+                        isGuestConnected = false,
+                        isHostWaiting = false,
+                        connectedPartnerName = null,
+                        mergedMatchLearning = null,
+                        connectionStatusMessage = reason,
+                        errorMessage = if (it.phase != GamePhase.START) reason else null
+                    )
+                }
+                WerewolfHceService.currentPayloadJson = null
+            }
+        )
+        hostServer = server
+        val port = try {
+            server.start()
+        } catch (e: Exception) {
+            _uiState.update {
+                it.copy(
+                    multiplayerMode = MultiplayerMode.SOLO,
+                    errorMessage = "親機サーバー起動エラー: ${e.message}"
+                )
+            }
+            return
+        }
+        val ip = NetworkUtils.getLocalIpv4Address() ?: "127.0.0.1"
+        val payload = NfcHandshakePayload(
+            ip = ip,
+            port = port,
+            hostName = _uiState.value.myPlayerName
+        )
+        WerewolfHceService.currentPayloadJson = payload.toCompactJson()
+
+        _uiState.update {
+            it.copy(
+                multiplayerMode = MultiplayerMode.HOST,
+                isHostWaiting = true,
+                isGuestConnected = false,
+                hostAddressText = payload.toAddressString(),
+                connectedPartnerName = null,
+                connectionStatusMessage = "子機のスマホをNFCで背面にタッチしてね！（同じWi-Fiかテザリング接続）",
+                errorMessage = null
+            )
+        }
+    }
+
+    private fun refreshHostNfcPayload() {
+        val addr = _uiState.value.hostAddressText ?: return
+        val parsed = NfcHandshakePayload.parseManualAddress(addr) ?: return
+        WerewolfHceService.currentPayloadJson = parsed.copy(hostName = _uiState.value.myPlayerName).toCompactJson()
+    }
+
+    fun startGuestMode() {
+        disconnectMultiplayer()
+        _uiState.update {
+            it.copy(
+                multiplayerMode = MultiplayerMode.GUEST,
+                isHostWaiting = false,
+                isGuestConnected = false,
+                connectedPartnerName = null,
+                mergedMatchLearning = null,
+                connectionStatusMessage = "親機のスマホをNFCで背面にタッチしてね！",
+                errorMessage = null
+            )
+        }
+    }
+
+    fun onNfcPayloadScanned(payload: NfcHandshakePayload) {
+        if (!_uiState.value.isGuest || _uiState.value.isGuestConnected) return
+        connectToHost(payload)
+    }
+
+    fun connectToHostManual(addressInput: String) {
+        val parsed = NfcHandshakePayload.parseManualAddress(addressInput)
+        if (parsed == null) {
+            _uiState.update { it.copy(errorMessage = "IP:ポート形式（例: 192.168.1.10:45678）で入力してね") }
+            return
+        }
+        connectToHost(parsed)
+    }
+
+    private fun connectToHost(payload: NfcHandshakePayload) {
+        guestClient?.close()
+        _uiState.update {
+            it.copy(
+                connectionStatusMessage = "${payload.hostName}（${payload.toAddressString()}）に接続中...",
+                errorMessage = null
+            )
+        }
+        val client = GuestClient(
+            onConnected = {
+                val hello = JSONObject().apply {
+                    put("guestName", _uiState.value.myPlayerName)
+                    put("learning", AiLearningLogic.toJsonString(_uiState.value.learning))
+                }
+                guestClient?.send("HELLO", hello)
+            },
+            onMessage = { type, data -> handleGuestIncoming(type, data) },
+            onDisconnected = { reason ->
+                _uiState.update {
+                    it.copy(
+                        isGuestConnected = false,
+                        connectedPartnerName = null,
+                        connectionStatusMessage = reason,
+                        phase = if (it.phase != GamePhase.START) GamePhase.START else it.phase,
+                        errorMessage = reason
+                    )
+                }
+            }
+        )
+        guestClient = client
+        client.connect(payload.ip, payload.port)
+    }
+
+    fun disconnectMultiplayer() {
+        WerewolfHceService.currentPayloadJson = null
+        runCatching { hostServer?.send("HOST_LEFT") }
+        hostServer?.close()
+        hostServer = null
+        runCatching { guestClient?.send("LEAVE") }
+        guestClient?.close()
+        guestClient = null
+        guestVisibleLogs.clear()
+        pendingHumanVotes.clear()
+        hostHasVoted = false
+        guestHasVoted = false
+        _uiState.update {
+            it.copy(
+                isHostWaiting = false,
+                isGuestConnected = false,
+                hostAddressText = null,
+                connectedPartnerName = null,
+                connectionStatusMessage = null
+            )
+        }
+    }
+
+    private fun handleHostIncoming(type: String, payload: JSONObject) {
+        when (type) {
+            "HELLO" -> {
+                guestNameOnHost = payload.optString("guestName").trim().take(12).ifEmpty { "ゲスト" }
+                guestLearningOnHost = AiLearningLogic.fromJsonString(payload.optString("learning"))
+                val merged = AiLearningLogic.merge(_uiState.value.learning, guestLearningOnHost)
+
+                _uiState.update {
+                    it.copy(
+                        isGuestConnected = true,
+                        connectedPartnerName = guestNameOnHost,
+                        mergedMatchLearning = merged,
+                        connectionStatusMessage = "「$guestNameOnHost」と接続完了！2人の学習データ（計${merged.totalGames}戦・教訓${merged.lessons.size}件）を統合しました。"
+                    )
+                }
+                hostServer?.send("WELCOME", JSONObject().apply {
+                    put("hostName", _uiState.value.myPlayerName)
+                    put("mergedLearning", AiLearningLogic.toJsonString(merged))
+                })
+            }
+
+            "SPEECH" -> {
+                val text = payload.optString("text").trim()
+                if (text.isNotEmpty()) {
+                    receiveHumanSpeechOnHost(WerewolfRoster.GUEST_PLAYER_ID, guestNameOnHost, text)
+                }
+            }
+
+            "VOTE" -> {
+                val targetId = payload.optString("targetId").takeIf { it.isNotBlank() } ?: return
+                receiveGuestVoteOnHost(targetId)
+            }
+
+            "SEER" -> {
+                val targetId = payload.optString("targetId").takeIf { it.isNotBlank() } ?: return
+                handleSeerInspectionRequest(WerewolfRoster.GUEST_PLAYER_ID, targetId)
+            }
+
+            "ATTACK" -> {
+                val targetId = payload.optString("targetId").takeIf { it.isNotBlank() } ?: return
+                handleNightAttackRequest(WerewolfRoster.GUEST_PLAYER_ID, targetId)
+            }
+
+            "LEAVE" -> {
+                _uiState.update {
+                    it.copy(
+                        isGuestConnected = false,
+                        connectedPartnerName = null,
+                        mergedMatchLearning = null,
+                        connectionStatusMessage = "子機が退出しました。"
+                    )
+                }
+            }
+        }
+    }
+
+    private fun handleGuestIncoming(type: String, payload: JSONObject) {
+        when (type) {
+            "WELCOME" -> {
+                val hostName = payload.optString("hostName").ifEmpty { "親機" }
+                val merged = AiLearningLogic.fromJsonString(payload.optString("mergedLearning"))
+                _uiState.update {
+                    it.copy(
+                        isGuestConnected = true,
+                        connectedPartnerName = hostName,
+                        mergedMatchLearning = merged,
+                        connectionStatusMessage = "「$hostName」に接続完了！2人の学習データ（計${merged.totalGames}戦）で親機が考えます。開始を待ってね！"
+                    )
+                }
+            }
+
+            "STATE" -> {
+                val sync = MultiplayerCodec.decodeGuestState(payload)
+                _uiState.update { state ->
+                    val seerMap = if (sync.guestSeerResults.isNotEmpty()) {
+                        mapOf(WerewolfRoster.GUEST_PLAYER_ID to sync.guestSeerResults)
+                    } else {
+                        emptyMap()
+                    }
+                    state.copy(
+                        config = sync.config,
+                        phase = sync.phase,
+                        nightSubPhase = sync.nightSubPhase,
+                        day = sync.day,
+                        players = sync.players,
+                        logs = sync.logs,
+                        seerResultsByPlayer = seerMap,
+                        isAiThinking = sync.isAiThinking,
+                        activeSpeakerName = sync.activeSpeakerName,
+                        myHasVoted = sync.guestHasVoted,
+                        isAutoChatEnabled = sync.isAutoChatEnabled,
+                        winner = sync.winner,
+                        isLearning = sync.isLearning,
+                        latestGameLesson = sync.latestGameLesson,
+                        mergedMatchLearning = sync.mergedLearning
+                    )
+                }
+            }
+
+            "LEARNING_SYNC" -> {
+                val latest = payload.optString("lesson").takeIf { it.isNotBlank() }
+                val winnerName = payload.optString("winner")
+                val winner = runCatching { Winner.valueOf(winnerName) }.getOrNull()
+                if (winner != null) {
+                    val updated = AiLearningLogic.recordMatch(_uiState.value.learning, winner, latest)
+                    learningStore.save(updated)
+                    _uiState.update { it.copy(learning = updated, latestGameLesson = updated.lastReflection) }
+                }
+            }
+
+            "HOST_LEFT" -> {
+                guestClient?.close()
+                guestClient = null
+                _uiState.update {
+                    it.copy(
+                        isGuestConnected = false,
+                        connectedPartnerName = null,
+                        phase = GamePhase.START,
+                        connectionStatusMessage = "親機が接続を終了しました。"
+                    )
+                }
+            }
+        }
+    }
+
+    private fun pushStateToGuest(force: Boolean = false) {
+        if (!_uiState.value.isHostMultiplayer || !_uiState.value.isGuestConnected) return
+        val now = System.currentTimeMillis()
+        if (!force && now - lastGuestStreamPushMs < 90L) return
+        lastGuestStreamPushMs = now
+
+        val s = _uiState.value
+        val guestSync = GuestSyncState(
+            config = s.config,
+            phase = s.phase,
+            nightSubPhase = guestNightSubPhase,
+            day = s.day,
+            players = s.players,
+            logs = guestVisibleLogs.toList(),
+            guestSeerResults = s.seerResultsByPlayer[WerewolfRoster.GUEST_PLAYER_ID].orEmpty(),
+            isAiThinking = s.isAiThinking,
+            activeSpeakerName = s.activeSpeakerName,
+            guestHasVoted = guestHasVoted,
+            isAutoChatEnabled = s.isAutoChatEnabled,
+            winner = s.winner,
+            isLearning = s.isLearning,
+            latestGameLesson = s.latestGameLesson,
+            mergedLearning = s.effectiveLearning
+        )
+        hostServer?.send("STATE", MultiplayerCodec.encodeGuestState(guestSync))
+    }
+
+    // --- Online Werewolf Observer Learning ---
+
+    fun openOnlineObserver() {
+        if (!_uiState.value.canHostOrSolo) return
+        _uiState.update {
+            it.copy(
+                phase = GamePhase.ONLINE_OBSERVER,
+                onlineLearnResult = null,
+                errorMessage = null
+            )
+        }
+    }
+
+    fun closeOnlineObserver() {
+        _uiState.update { it.copy(phase = GamePhase.START, errorMessage = null) }
+    }
+
+    fun analyzeOnlineLog(rawText: String) {
+        if (!_uiState.value.canHostOrSolo) return
+        val cleanedInput = rawText.trim().take(2400)
+        if (cleanedInput.length < 20) {
+            _uiState.update { it.copy(errorMessage = "観察するログ・会話テキストをもう少し長めに用意してね。") }
+            return
+        }
+        if (_uiState.value.modelStatus !is ModelStatus.Ready) {
+            _uiState.update { it.copy(errorMessage = "先に AI モデル（Gemma）を準備してから観察させてね。") }
+            return
+        }
+
+        engineScope.launch {
+            engineMutex.withLock {
+                val currentEngine = engine ?: return@withLock
+                _uiState.update {
+                    it.copy(isAnalyzingOnline = true, onlineLearnResult = null, errorMessage = null)
+                }
+                val prompt = """
+                    以下は「人狼オンライン」などの人狼ゲームのプレイ様子・ログです。
+                    このプレイから見られる特徴・立ち回り・推理のコツ・占い師/人狼の動きを観察し、次回AIが人狼を遊ぶ時に活かせる短い教訓（日本語1〜2文、90文字以内）にまとめてください。
+                    ---
+                    $cleanedInput
+                    ---
+                    教訓の本文だけを出力してください。
+                """.trimIndent()
+                val lesson = try {
+                    val raw = runSingleTurnStreaming(
+                        targetEngine = currentEngine,
+                        systemInstruction = "あなたは人狼の熟練コーチです。観戦したプレイの特徴を抽出し、次回の人狼AIにそのまま教訓として使える1文を出力してください。",
+                        userPrompt = prompt,
+                        onPartial = {}
+                    )
+                    raw.trim().ifBlank { AiLearningLogic.buildFallbackOnlineObservation(cleanedInput) }
+                } catch (_: Exception) {
+                    AiLearningLogic.buildFallbackOnlineObservation(cleanedInput)
+                }
+
+                val updated = AiLearningLogic.addOnlineLesson(_uiState.value.learning, lesson)
+                learningStore.save(updated)
+                _uiState.update {
+                    it.copy(
+                        learning = updated,
+                        isAnalyzingOnline = false,
+                        onlineLearnResult = updated.lastReflection
+                    )
+                }
+            }
+        }
     }
 
     // --- Model Management ---
 
     fun selectModel(variant: GemmaModelVariant) {
+        if (!_uiState.value.canHostOrSolo) return
         if (variant == GemmaModelVariant.E4B && !_uiState.value.isE4BSupported) return
         if (_uiState.value.selectedModel == variant &&
             (_uiState.value.modelStatus is ModelStatus.Ready || _uiState.value.modelStatus is ModelStatus.Loading)
@@ -187,6 +658,7 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun checkAndLoadModel() {
+        if (!_uiState.value.canHostOrSolo) return
         val context = getApplication<Application>()
         val variant = _uiState.value.selectedModel
         if (GemmaModelConfig.isModelAvailable(context, variant)) {
@@ -204,6 +676,7 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun startDownload() {
+        if (!_uiState.value.canHostOrSolo) return
         if (downloadJob?.isActive == true) return
         val context = getApplication<Application>()
         val variant = _uiState.value.selectedModel
@@ -244,6 +717,7 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun switchBackend(backendType: LlmBackendType) {
+        if (!_uiState.value.canHostOrSolo) return
         if (_uiState.value.selectedBackend == backendType &&
             _uiState.value.modelStatus is ModelStatus.Ready
         ) {
@@ -347,26 +821,45 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
     // --- Game Flow ---
 
     fun startNewGame() {
-        if (_uiState.value.modelStatus !is ModelStatus.Ready) return
-        stopAutoDiscussionLoop()
         val state = _uiState.value
-        val config = state.config
-        val players = WerewolfRoster.createPlayers(config, state.customCpuNames)
+        if (!state.canHostOrSolo || state.isGuest) return
+        if (state.modelStatus !is ModelStatus.Ready) return
+        val isTwoPlayer = state.isHostMultiplayer && state.isGuestConnected
+        if (state.isHostMultiplayer && !state.isGuestConnected) return
 
-        // Rarely (~25%) an AI werewolf decides to bluff as a fake Seer starting on Day 2
+        stopAutoDiscussionLoop()
+        guestVisibleLogs.clear()
+        pendingHumanVotes.clear()
+        hostHasVoted = false
+        guestHasVoted = false
+        guestNightSubPhase = NightSubPhase.NONE
+
+        val players = WerewolfRoster.createPlayers(
+            config = state.config,
+            customAiNames = state.customCpuNames,
+            includeGuest = isTwoPlayer,
+            hostName = state.myPlayerName,
+            guestName = guestNameOnHost
+        )
+
         val aiWolves = players.filter { !it.isHuman && it.role == Role.WEREWOLF }
-        fakeSeerWolfId = if (config.safeSeerCount > 0 && aiWolves.isNotEmpty() && Random.nextFloat() < 0.25f) {
+        fakeSeerWolfId = if (state.config.safeSeerCount > 0 && aiWolves.isNotEmpty() && Random.nextFloat() < 0.25f) {
             aiWolves.random(Random).id
         } else {
             null
         }
         seerCoPendingToday = false
-
         lastSpeakerId = null
         lastSpeechText = null
         pendingHumanReply.set(false)
         interruptForHuman.set(false)
         interruptForPhaseChange.set(false)
+
+        val matchLearning = if (isTwoPlayer) {
+            AiLearningLogic.merge(state.learning, guestLearningOnHost)
+        } else {
+            state.learning
+        }
 
         _uiState.update {
             it.copy(
@@ -379,18 +872,40 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                 isAutoChatEnabled = true,
                 isAiThinking = false,
                 activeSpeakerName = null,
+                myHasVoted = false,
                 winner = null,
+                mergedMatchLearning = if (isTwoPlayer) matchLearning else null,
                 isLearning = false,
                 latestGameLesson = null,
                 errorMessage = null
             )
         }
+        pushStateToGuest(force = true)
     }
 
     fun returnToStart() {
+        if (_uiState.value.isGuest) {
+            disconnectMultiplayer()
+            _uiState.update {
+                it.copy(
+                    phase = GamePhase.START,
+                    nightSubPhase = NightSubPhase.NONE,
+                    players = emptyList(),
+                    logs = emptyList(),
+                    seerResultsByPlayer = emptyMap(),
+                    myHasVoted = false,
+                    winner = null,
+                    isLearning = false,
+                    errorMessage = null
+                )
+            }
+            return
+        }
         interruptForPhaseChange.set(true)
         stopAutoDiscussionLoop()
         runCatching { activeConversation?.cancelProcess() }
+        guestVisibleLogs.clear()
+        guestNightSubPhase = NightSubPhase.NONE
         _uiState.update {
             it.copy(
                 phase = GamePhase.START,
@@ -401,26 +916,33 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                 seerResultsByPlayer = emptyMap(),
                 isAiThinking = false,
                 activeSpeakerName = null,
+                myHasVoted = false,
                 winner = null,
                 isLearning = false,
                 errorMessage = null
             )
         }
+        pushStateToGuest(force = true)
     }
 
     fun beginDayDiscussion() {
+        if (_uiState.value.isGuest) return
         val state = _uiState.value
         val config = state.config
-        appendLog(
+        val modeLabel = if (state.isHostMultiplayer) "（2人＋AI ${config.safeTotalPlayers - 2}人）" else ""
+        appendPublicLog(
             type = LogEntryType.SYSTEM,
-            text = "${state.day}日目の昼になったよ！（${config.safeTotalPlayers}人村 / ${config.roleSummary()}）\nいつでも割り込んで発言OK！"
+            text = "${state.day}日目の昼になったよ！$modeLabel（${config.safeTotalPlayers}人村 / ${config.roleSummary()}）\nいつでも割り込んで発言OK！"
         )
         interruptForPhaseChange.set(false)
+        guestNightSubPhase = NightSubPhase.NONE
         _uiState.update { it.copy(phase = GamePhase.DAY_DISCUSSION, nightSubPhase = NightSubPhase.NONE) }
+        pushStateToGuest(force = true)
         ensureAutoDiscussionLoop()
     }
 
     fun toggleAutoChat() {
+        if (_uiState.value.isGuest) return
         val next = !_uiState.value.isAutoChatEnabled
         _uiState.update { it.copy(isAutoChatEnabled = next) }
         if (next && _uiState.value.phase == GamePhase.DAY_DISCUSSION) {
@@ -428,33 +950,43 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
         } else if (!next) {
             runCatching { activeConversation?.cancelProcess() }
         }
+        pushStateToGuest(force = true)
     }
 
-    /**
-     * Human can speak AT ANY TIME during DAY_DISCUSSION without waiting for AI turns.
-     * Interrupts current AI generation so AI responds right away to the human's statement.
-     */
     fun sendHumanMessage(rawText: String) {
         val text = rawText.trim()
         if (text.isEmpty()) return
         val state = _uiState.value
         if (state.phase != GamePhase.DAY_DISCUSSION) return
-        val human = state.humanPlayer ?: return
-        if (!human.isAlive) return
+        val me = state.myPlayer ?: return
+        if (!me.isAlive) return
 
-        appendLog(
+        if (state.isGuest) {
+            guestClient?.send("SPEECH", JSONObject().apply { put("text", text) })
+            return
+        }
+        receiveHumanSpeechOnHost(me.id, me.name, text)
+    }
+
+    private fun receiveHumanSpeechOnHost(speakerId: String, speakerName: String, text: String) {
+        val state = _uiState.value
+        if (state.phase != GamePhase.DAY_DISCUSSION) return
+        val speaker = state.players.firstOrNull { it.id == speakerId } ?: return
+        if (!speaker.isAlive) return
+
+        appendPublicLog(
             type = LogEntryType.SPEECH,
-            speakerName = human.name,
-            speakerId = human.id,
+            speakerName = speakerName,
+            speakerId = speakerId,
             text = text
         )
-        lastSpeakerId = human.id
+        lastSpeakerId = speakerId
         lastSpeechText = text
         pendingHumanReply.set(true)
         interruptForHuman.set(true)
 
         runCatching { activeConversation?.cancelProcess() }
-
+        pushStateToGuest(force = true)
         ensureAutoDiscussionLoop()
     }
 
@@ -495,7 +1027,6 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                     continue
                 }
 
-                // On Day 2+ morning, prioritize the AI Seer (or rare fake-Seer wolf) to share results first
                 val speaker = if (seerCoPendingToday && state.day >= 2) {
                     seerCoPendingToday = false
                     aliveAis.firstOrNull { it.role == Role.SEER }
@@ -514,11 +1045,9 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                     nextSpeaker = speaker
                 )
 
-                // Wait 1..3s normally, or shorter (0.3..0.8s) if jumping in with a quick interjection
                 if (!isFirstTurnOfDay && !humanJustSpoke) {
                     interruptibleDelay(pacing.delayMs)
                     if (_uiState.value.phase != GamePhase.DAY_DISCUSSION) break
-                    // If human jumped in during the pause, loop around immediately to react to human
                     if (pendingHumanReply.get()) continue
                 } else if (humanJustSpoke) {
                     val reactDelay = if (pacing.isQuickInterjection) 350L else Random.nextLong(700L, 1300L)
@@ -558,18 +1087,17 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                 }
 
                 val speechId = logIdGen.getAndIncrement()
-                _uiState.update { s ->
-                    s.copy(
-                        logs = s.logs + GameLogEntry(
-                            id = speechId,
-                            type = LogEntryType.SPEECH,
-                            speakerName = ai.name,
-                            speakerId = ai.id,
-                            text = "",
-                            isStreaming = true
-                        )
-                    )
-                }
+                val placeholder = GameLogEntry(
+                    id = speechId,
+                    type = LogEntryType.SPEECH,
+                    speakerName = ai.name,
+                    speakerId = ai.id,
+                    text = "",
+                    isStreaming = true
+                )
+                guestVisibleLogs.add(placeholder)
+                _uiState.update { s -> s.copy(logs = s.logs + placeholder) }
+                pushStateToGuest(force = true)
 
                 var generated = ""
                 var wasInterrupted = false
@@ -581,13 +1109,8 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                         systemInstruction = systemPrompt,
                         userPrompt = userPrompt
                     ) { partial ->
-                        _uiState.update { s ->
-                            s.copy(
-                                logs = s.logs.map { entry ->
-                                    if (entry.id == speechId) entry.copy(text = partial) else entry
-                                }
-                            )
-                        }
+                        updatePublicLogEntry(speechId, partial, isStreaming = true)
+                        pushStateToGuest(force = false)
                     }
                 } catch (_: CancellationException) {
                     wasInterrupted = true
@@ -599,29 +1122,27 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                 } finally {
                     val interruptedNow = wasInterrupted || interruptForHuman.get() || interruptForPhaseChange.get()
                     val cleaned = generated.trim()
-                    _uiState.update { s ->
-                        val updatedLogs = if (cleaned.isEmpty() && interruptedNow) {
-                            s.logs.filterNot { it.id == speechId }
-                        } else {
-                            val finalText = when {
-                                cleaned.isEmpty() -> "うーん、まだわかんないな〜。"
-                                interruptedNow -> "$cleaned…"
-                                else -> cleaned
-                            }
-                            s.logs.map { entry ->
-                                if (entry.id == speechId) {
-                                    entry.copy(text = finalText, isStreaming = false)
-                                } else {
-                                    entry
-                                }
-                            }
+                    if (cleaned.isEmpty() && interruptedNow) {
+                        guestVisibleLogs.removeAll { it.id == speechId }
+                        _uiState.update { s ->
+                            s.copy(
+                                logs = s.logs.filterNot { it.id == speechId },
+                                isAiThinking = false,
+                                activeSpeakerName = null
+                            )
                         }
-                        s.copy(
-                            logs = updatedLogs,
-                            isAiThinking = false,
-                            activeSpeakerName = null
-                        )
+                    } else {
+                        val finalText = when {
+                            cleaned.isEmpty() -> "うーん、まだわかんないな〜。"
+                            interruptedNow -> "$cleaned…"
+                            else -> cleaned
+                        }
+                        updatePublicLogEntry(speechId, finalText, isStreaming = false)
+                        _uiState.update { s ->
+                            s.copy(isAiThinking = false, activeSpeakerName = null)
+                        }
                     }
+                    pushStateToGuest(force = true)
                     if (!interruptedNow && cleaned.isNotEmpty()) {
                         lastSpeakerId = ai.id
                         lastSpeechText = cleaned
@@ -631,98 +1152,160 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
         }.join()
     }
 
+    private fun updatePublicLogEntry(id: Long, text: String, isStreaming: Boolean) {
+        val gIdx = guestVisibleLogs.indexOfFirst { it.id == id }
+        if (gIdx >= 0) {
+            guestVisibleLogs[gIdx] = guestVisibleLogs[gIdx].copy(text = text, isStreaming = isStreaming)
+        }
+        _uiState.update { s ->
+            s.copy(
+                logs = s.logs.map { entry ->
+                    if (entry.id == id) entry.copy(text = text, isStreaming = isStreaming) else entry
+                }
+            )
+        }
+    }
+
     fun moveToVoting() {
         val state = _uiState.value
-        if (state.phase != GamePhase.DAY_DISCUSSION) return
+        if (state.isGuest || state.phase != GamePhase.DAY_DISCUSSION) return
 
         interruptForPhaseChange.set(true)
         stopAutoDiscussionLoop()
         runCatching { activeConversation?.cancelProcess() }
 
-        appendLog(
+        pendingHumanVotes.clear()
+        hostHasVoted = false
+        guestHasVoted = false
+        guestNightSubPhase = NightSubPhase.NONE
+
+        appendPublicLog(
             type = LogEntryType.SYSTEM,
             text = "議論終了！追放するプレイヤーに投票してね。"
         )
         _uiState.update {
             it.copy(
                 phase = GamePhase.DAY_VOTE,
-                nightSubPhase = NightSubPhase.NONE
+                nightSubPhase = NightSubPhase.NONE,
+                myHasVoted = false
             )
         }
+        pushStateToGuest(force = true)
 
-        if (state.humanPlayer?.isAlive == false) {
-            submitVote(humanTargetId = null)
+        // If no living humans remain, resolve immediately with AI votes
+        val aliveHumans = state.players.filter { it.isHuman && it.isAlive }
+        if (aliveHumans.isEmpty()) {
+            engineScope.launch {
+                engineMutex.withLock { resolveVotesAndAdvanceLocked() }
+            }
         }
     }
 
-    fun submitVote(humanTargetId: String?) {
-        engineScope.launch {
-            engineMutex.withLock {
-                val currentEngine = engine ?: return@withLock
-                val state = _uiState.value
-                if (state.phase != GamePhase.DAY_VOTE) return@withLock
+    fun submitVote(targetId: String) {
+        val state = _uiState.value
+        if (state.phase != GamePhase.DAY_VOTE) return
+        val me = state.myPlayer ?: return
+        if (!me.isAlive || state.myHasVoted) return
 
-                _uiState.update { it.copy(isAiThinking = true, activeSpeakerName = "投票集計中", errorMessage = null) }
+        if (state.isGuest) {
+            _uiState.update { it.copy(myHasVoted = true) }
+            guestClient?.send("VOTE", JSONObject().apply { put("targetId", targetId) })
+            return
+        }
 
-                try {
-                    val votes = mutableMapOf<String, String>()
-                    val alivePlayers = state.alivePlayers
+        pendingHumanVotes[WerewolfRoster.HOST_PLAYER_ID] = targetId
+        hostHasVoted = true
+        _uiState.update { it.copy(myHasVoted = true) }
+        checkAndResolveVotes()
+    }
 
-                    if (humanTargetId != null) {
-                        val human = state.humanPlayer
-                        if (human != null && human.isAlive) {
-                            votes[human.id] = humanTargetId
-                        }
-                    }
+    private fun receiveGuestVoteOnHost(targetId: String) {
+        val state = _uiState.value
+        if (state.phase != GamePhase.DAY_VOTE) return
+        val guest = state.players.firstOrNull { it.id == WerewolfRoster.GUEST_PLAYER_ID } ?: return
+        if (!guest.isAlive || guestHasVoted) return
 
-                    val aliveAis = alivePlayers.filter { !it.isHuman }
-                    for (ai in aliveAis) {
-                        _uiState.update { it.copy(activeSpeakerName = "${ai.name} が投票中") }
-                        val candidates = alivePlayers.filter { it.id != ai.id }
-                        val chosen = chooseTargetWithAi(
-                            targetEngine = currentEngine,
-                            ai = ai,
-                            candidates = candidates,
-                            state = _uiState.value,
-                            actionType = AiActionType.VOTE
-                        )
-                        votes[ai.id] = chosen.id
-                    }
+        pendingHumanVotes[WerewolfRoster.GUEST_PLAYER_ID] = targetId
+        guestHasVoted = true
+        pushStateToGuest(force = true)
+        checkAndResolveVotes()
+    }
 
-                    val voteSummary = votes.entries.joinToString("\n") { (voterId, targetId) ->
-                        val voterName = state.players.firstOrNull { it.id == voterId }?.name ?: voterId
-                        val targetName = state.players.firstOrNull { it.id == targetId }?.name ?: targetId
-                        "・$voterName → $targetName"
-                    }
-                    appendLog(type = LogEntryType.VOTE, text = "【投票結果】\n$voteSummary")
-
-                    val counts = votes.values.groupingBy { it }.eachCount()
-                    val maxVotes = counts.values.maxOrNull() ?: 0
-                    val topIds = counts.filterValues { it == maxVotes }.keys.toList()
-                    val executedId = topIds.random(Random)
-                    val executedPlayer = state.players.first { it.id == executedId }
-
-                    val updatedPlayers = state.players.map {
-                        if (it.id == executedId) it.copy(isAlive = false) else it
-                    }
-
-                    appendLog(
-                        type = LogEntryType.ELIMINATION,
-                        text = "${executedPlayer.name} が投票により追放されました。"
-                    )
-
-                    val winner = WerewolfRoster.checkWinner(updatedPlayers)
-                    if (winner != null) {
-                        finishGameLocked(currentEngine, updatedPlayers, winner, state.day)
-                    } else {
-                        enterNightPhaseLocked(currentEngine, updatedPlayers, state.day)
-                    }
-                } catch (e: Exception) {
-                    _uiState.update { it.copy(errorMessage = "投票処理エラー: ${e.message ?: "不明なエラー"}") }
-                } finally {
-                    _uiState.update { it.copy(isAiThinking = false, activeSpeakerName = null) }
-                }
+    private fun checkAndResolveVotes() {
+        val state = _uiState.value
+        val aliveHumans = state.players.filter { it.isHuman && it.isAlive }
+        val allVoted = aliveHumans.all { pendingHumanVotes.containsKey(it.id) }
+        if (allVoted) {
+            engineScope.launch {
+                engineMutex.withLock { resolveVotesAndAdvanceLocked() }
             }
+        } else {
+            _uiState.update { it.copy(activeSpeakerName = "相方の投票待ち...") }
+            pushStateToGuest(force = true)
+        }
+    }
+
+    private suspend fun resolveVotesAndAdvanceLocked() {
+        val currentEngine = engine ?: return
+        val state = _uiState.value
+        if (state.phase != GamePhase.DAY_VOTE) return
+
+        _uiState.update { it.copy(isAiThinking = true, activeSpeakerName = "投票集計中", errorMessage = null) }
+        pushStateToGuest(force = true)
+
+        try {
+            val votes = mutableMapOf<String, String>()
+            votes.putAll(pendingHumanVotes)
+
+            val alivePlayers = state.alivePlayers
+            val aliveAis = alivePlayers.filter { !it.isHuman }
+            for (ai in aliveAis) {
+                _uiState.update { it.copy(activeSpeakerName = "${ai.name} が投票中") }
+                pushStateToGuest(force = false)
+                val candidates = alivePlayers.filter { it.id != ai.id }
+                val chosen = chooseTargetWithAi(
+                    targetEngine = currentEngine,
+                    ai = ai,
+                    candidates = candidates,
+                    state = _uiState.value,
+                    actionType = AiActionType.VOTE
+                )
+                votes[ai.id] = chosen.id
+            }
+
+            val voteSummary = votes.entries.joinToString("\n") { (voterId, targetId) ->
+                val voterName = state.players.firstOrNull { it.id == voterId }?.name ?: voterId
+                val targetName = state.players.firstOrNull { it.id == targetId }?.name ?: targetId
+                "・$voterName → $targetName"
+            }
+            appendPublicLog(type = LogEntryType.VOTE, text = "【投票結果】\n$voteSummary")
+
+            val counts = votes.values.groupingBy { it }.eachCount()
+            val maxVotes = counts.values.maxOrNull() ?: 0
+            val topIds = counts.filterValues { it == maxVotes }.keys.toList()
+            val executedId = topIds.random(Random)
+            val executedPlayer = state.players.first { it.id == executedId }
+
+            val updatedPlayers = state.players.map {
+                if (it.id == executedId) it.copy(isAlive = false) else it
+            }
+
+            appendPublicLog(
+                type = LogEntryType.ELIMINATION,
+                text = "${executedPlayer.name} が投票により追放されました。"
+            )
+
+            val winner = WerewolfRoster.checkWinner(updatedPlayers)
+            if (winner != null) {
+                finishGameLocked(currentEngine, updatedPlayers, winner, state.day)
+            } else {
+                enterNightPhaseLocked(currentEngine, updatedPlayers, state.day)
+            }
+        } catch (e: Exception) {
+            _uiState.update { it.copy(errorMessage = "投票処理エラー: ${e.message ?: "不明なエラー"}") }
+        } finally {
+            _uiState.update { it.copy(isAiThinking = false, activeSpeakerName = null) }
+            pushStateToGuest(force = true)
         }
     }
 
@@ -731,9 +1314,6 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
         updatedPlayers: List<Player>,
         day: Int
     ) {
-        val human = updatedPlayers.firstOrNull { it.isHuman }
-        val humanAlive = human?.isAlive == true
-
         _uiState.update {
             it.copy(
                 players = updatedPlayers,
@@ -741,33 +1321,69 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                 nightSubPhase = NightSubPhase.AI_PROCESSING
             )
         }
-        appendLog(type = LogEntryType.SYSTEM, text = "${day}日目の夜になりました。")
+        guestNightSubPhase = NightSubPhase.AI_PROCESSING
+        appendPublicLog(type = LogEntryType.SYSTEM, text = "${day}日目の夜になりました。")
+        pushStateToGuest(force = true)
 
-        when {
-            humanAlive && human.role == Role.SEER -> {
+        // Step 1: Resolve living Seer (human first, otherwise AI)
+        val livingHumanSeer = updatedPlayers.firstOrNull { it.isHuman && it.isAlive && it.role == Role.SEER }
+        if (livingHumanSeer != null) {
+            if (livingHumanSeer.id == WerewolfRoster.HOST_PLAYER_ID) {
                 _uiState.update { it.copy(nightSubPhase = NightSubPhase.HUMAN_SEER) }
+                guestNightSubPhase = NightSubPhase.WAITING_PARTNER
+            } else {
+                _uiState.update { it.copy(nightSubPhase = NightSubPhase.WAITING_PARTNER) }
+                guestNightSubPhase = NightSubPhase.HUMAN_SEER
             }
-            humanAlive && human.role == Role.WEREWOLF -> {
-                performAiSeerIfAliveLocked(currentEngine)
+            pushStateToGuest(force = true)
+            return
+        }
+
+        performAiSeerIfAliveLocked(currentEngine)
+        proceedToNightWerewolfStepLocked(currentEngine)
+    }
+
+    private suspend fun proceedToNightWerewolfStepLocked(currentEngine: Engine) {
+        val state = _uiState.value
+        val livingHumanWolves = state.players.filter { it.isHuman && it.isAlive && it.role == Role.WEREWOLF }
+        if (livingHumanWolves.isNotEmpty()) {
+            // Host takes priority if both humans are wolves
+            val actor = livingHumanWolves.firstOrNull { it.id == WerewolfRoster.HOST_PLAYER_ID }
+                ?: livingHumanWolves.first()
+            if (actor.id == WerewolfRoster.HOST_PLAYER_ID) {
                 _uiState.update { it.copy(nightSubPhase = NightSubPhase.HUMAN_WEREWOLF) }
+                guestNightSubPhase = NightSubPhase.WAITING_PARTNER
+            } else {
+                _uiState.update { it.copy(nightSubPhase = NightSubPhase.WAITING_PARTNER) }
+                guestNightSubPhase = NightSubPhase.HUMAN_WEREWOLF
             }
-            else -> {
-                performAiSeerIfAliveLocked(currentEngine)
-                performNightAttackLocked(currentEngine, humanTargetId = null)
-            }
+            pushStateToGuest(force = true)
+        } else {
+            performNightAttackLocked(currentEngine, humanTargetId = null)
         }
     }
 
     fun submitSeerInspection(targetId: String) {
+        val state = _uiState.value
+        if (state.phase != GamePhase.NIGHT_ACTION || state.nightSubPhase != NightSubPhase.HUMAN_SEER) return
+        if (state.isGuest) {
+            _uiState.update { it.copy(nightSubPhase = NightSubPhase.AI_PROCESSING) }
+            guestClient?.send("SEER", JSONObject().apply { put("targetId", targetId) })
+            return
+        }
+        handleSeerInspectionRequest(WerewolfRoster.HOST_PLAYER_ID, targetId)
+    }
+
+    private fun handleSeerInspectionRequest(actorId: String, targetId: String) {
         engineScope.launch {
             engineMutex.withLock {
                 val currentEngine = engine ?: return@withLock
                 val state = _uiState.value
-                if (state.phase != GamePhase.NIGHT_ACTION || state.nightSubPhase != NightSubPhase.HUMAN_SEER) {
-                    return@withLock
-                }
-                val seer = state.humanPlayer ?: return@withLock
-                val target = state.alivePlayers.firstOrNull { it.id == targetId && it.id != seer.id } ?: return@withLock
+                if (state.phase != GamePhase.NIGHT_ACTION) return@withLock
+                val seer = state.players.firstOrNull { it.id == actorId && it.isAlive && it.role == Role.SEER }
+                    ?: return@withLock
+                val target = state.alivePlayers.firstOrNull { it.id == targetId && it.id != seer.id }
+                    ?: return@withLock
 
                 val result = SeerResult(
                     day = state.day,
@@ -776,10 +1392,17 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                     isWerewolf = target.role == Role.WEREWOLF
                 )
                 recordSeerResult(seer.id, result)
-                appendLog(
+
+                val seerLog = GameLogEntry(
+                    id = logIdGen.getAndIncrement(),
                     type = LogEntryType.SEER_RESULT,
                     text = "【占い結果（あなただけに見えています）】\n${target.name} は【${if (result.isWerewolf) "人狼" else "人間"}】でした。"
                 )
+                if (actorId == WerewolfRoster.HOST_PLAYER_ID) {
+                    _uiState.update { it.copy(logs = it.logs + seerLog) }
+                } else {
+                    guestVisibleLogs.add(seerLog)
+                }
 
                 _uiState.update {
                     it.copy(
@@ -788,24 +1411,45 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                         activeSpeakerName = "夜が更けています..."
                     )
                 }
+                guestNightSubPhase = NightSubPhase.AI_PROCESSING
+                pushStateToGuest(force = true)
+
                 try {
-                    performNightAttackLocked(currentEngine, humanTargetId = null)
+                    proceedToNightWerewolfStepLocked(currentEngine)
                 } finally {
                     _uiState.update { it.copy(isAiThinking = false, activeSpeakerName = null) }
+                    pushStateToGuest(force = true)
                 }
             }
         }
     }
 
     fun submitNightAttack(targetId: String) {
+        val state = _uiState.value
+        if (state.phase != GamePhase.NIGHT_ACTION || state.nightSubPhase != NightSubPhase.HUMAN_WEREWOLF) return
+        if (state.isGuest) {
+            _uiState.update { it.copy(nightSubPhase = NightSubPhase.AI_PROCESSING) }
+            guestClient?.send("ATTACK", JSONObject().apply { put("targetId", targetId) })
+            return
+        }
+        handleNightAttackRequest(WerewolfRoster.HOST_PLAYER_ID, targetId)
+    }
+
+    private fun handleNightAttackRequest(actorId: String, targetId: String) {
         engineScope.launch {
             engineMutex.withLock {
                 val currentEngine = engine ?: return@withLock
-                if (_uiState.value.phase != GamePhase.NIGHT_ACTION ||
-                    _uiState.value.nightSubPhase != NightSubPhase.HUMAN_WEREWOLF
-                ) {
+                val state = _uiState.value
+                if (state.phase != GamePhase.NIGHT_ACTION) return@withLock
+                val wolf = state.players.firstOrNull { it.id == actorId && it.isAlive && it.role == Role.WEREWOLF }
+                    ?: return@withLock
+                if (wolf.id == WerewolfRoster.HOST_PLAYER_ID && state.nightSubPhase != NightSubPhase.HUMAN_WEREWOLF) {
                     return@withLock
                 }
+                if (wolf.id == WerewolfRoster.GUEST_PLAYER_ID && guestNightSubPhase != NightSubPhase.HUMAN_WEREWOLF) {
+                    return@withLock
+                }
+
                 _uiState.update {
                     it.copy(
                         nightSubPhase = NightSubPhase.AI_PROCESSING,
@@ -813,10 +1457,13 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                         errorMessage = null
                     )
                 }
+                guestNightSubPhase = NightSubPhase.AI_PROCESSING
+                pushStateToGuest(force = true)
                 try {
                     performNightAttackLocked(currentEngine, humanTargetId = targetId)
                 } finally {
                     _uiState.update { it.copy(isAiThinking = false, activeSpeakerName = null) }
+                    pushStateToGuest(force = true)
                 }
             }
         }
@@ -879,7 +1526,7 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
         }
         val nextDay = state.day + 1
 
-        appendLog(
+        appendPublicLog(
             type = LogEntryType.ELIMINATION,
             text = "朝になりました。昨夜、${targetPlayer.name} が人狼に襲撃されました。"
         )
@@ -892,6 +1539,7 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
             lastSpeechText = null
             seerCoPendingToday = nextDay >= 2 && state.config.safeSeerCount > 0
             interruptForPhaseChange.set(false)
+            guestNightSubPhase = NightSubPhase.NONE
             _uiState.update {
                 it.copy(
                     players = updatedPlayers,
@@ -900,10 +1548,11 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                     nightSubPhase = NightSubPhase.NONE
                 )
             }
-            appendLog(
+            appendPublicLog(
                 type = LogEntryType.SYSTEM,
                 text = "${nextDay}日目の昼になったよ！議論を続けよう。"
             )
+            pushStateToGuest(force = true)
             ensureAutoDiscussionLoop()
         }
     }
@@ -916,6 +1565,7 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
     ) {
         interruptForPhaseChange.set(true)
         stopAutoDiscussionLoop()
+        guestNightSubPhase = NightSubPhase.NONE
 
         _uiState.update {
             it.copy(
@@ -927,6 +1577,7 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                 latestGameLesson = null
             )
         }
+        pushStateToGuest(force = true)
 
         val werewolfNames = finalPlayers.filter { it.role == Role.WEREWOLF }.map { it.name }
         val config = _uiState.value.config
@@ -959,20 +1610,34 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
             AiLearningLogic.buildFallbackLesson(winner, config, totalDays, werewolfNames)
         }
 
-        val updatedLearning = AiLearningLogic.recordMatch(
+        val updatedMyLearning = AiLearningLogic.recordMatch(
             current = _uiState.value.learning,
             winner = winner,
             rawLesson = learnedText
         )
-        learningStore.save(updatedLearning)
+        learningStore.save(updatedMyLearning)
+
+        val updatedMerged = if (_uiState.value.isHostMultiplayer && _uiState.value.isGuestConnected) {
+            val updatedGuest = AiLearningLogic.recordMatch(guestLearningOnHost, winner, learnedText)
+            guestLearningOnHost = updatedGuest
+            hostServer?.send("LEARNING_SYNC", JSONObject().apply {
+                put("winner", winner.name)
+                put("lesson", learnedText)
+            })
+            AiLearningLogic.merge(updatedMyLearning, updatedGuest)
+        } else {
+            null
+        }
 
         _uiState.update {
             it.copy(
-                learning = updatedLearning,
+                learning = updatedMyLearning,
+                mergedMatchLearning = updatedMerged,
                 isLearning = false,
-                latestGameLesson = updatedLearning.lastReflection
+                latestGameLesson = updatedMyLearning.lastReflection
             )
         }
+        pushStateToGuest(force = true)
     }
 
     private fun recordSeerResult(playerId: String, result: SeerResult) {
@@ -1111,7 +1776,8 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
             }
         }
 
-        val learningSection = state.learning.buildPromptSection()
+        // Uses merged learning (Host + Guest) during 2-player local matches!
+        val learningSection = state.effectiveLearning.buildPromptSection()
         val learningBlock = if (learningSection.isNotEmpty()) "\n$learningSection" else ""
 
         return """
@@ -1157,23 +1823,21 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
         return "これまでの流れ:\n$lines"
     }
 
-    private fun appendLog(
+    private fun appendPublicLog(
         type: LogEntryType,
         text: String,
         speakerName: String? = null,
         speakerId: String? = null
     ) {
-        _uiState.update { state ->
-            state.copy(
-                logs = state.logs + GameLogEntry(
-                    id = logIdGen.getAndIncrement(),
-                    type = type,
-                    speakerName = speakerName,
-                    speakerId = speakerId,
-                    text = text
-                )
-            )
-        }
+        val entry = GameLogEntry(
+            id = logIdGen.getAndIncrement(),
+            type = type,
+            speakerName = speakerName,
+            speakerId = speakerId,
+            text = text
+        )
+        guestVisibleLogs.add(entry)
+        _uiState.update { state -> state.copy(logs = state.logs + entry) }
     }
 
     private suspend fun releaseEngineLocked() {
@@ -1191,6 +1855,7 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
 
     override fun onCleared() {
         downloadJob?.cancel()
+        disconnectMultiplayer()
         interruptForPhaseChange.set(true)
         stopAutoDiscussionLoop()
         engineScope.launch {

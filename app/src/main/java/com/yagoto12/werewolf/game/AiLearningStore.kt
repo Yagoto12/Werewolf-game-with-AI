@@ -19,8 +19,8 @@ data class AiLearningSnapshot(
             sb.append("${idx + 1}. $rule\n")
         }
         if (totalGames > 0 || lessons.isNotEmpty()) {
-            sb.append("\n【過去の対戦から学んだ経験（累計${totalGames}戦: 村人${villagerWins}勝 / 人狼${werewolfWins}勝）】\n")
-            lessons.take(4).forEachIndexed { idx, lesson ->
+            sb.append("\n【過去の対戦・観察から学んだ経験（累計${totalGames}戦: 村人${villagerWins}勝 / 人狼${werewolfWins}勝）】\n")
+            lessons.take(5).forEachIndexed { idx, lesson ->
                 sb.append("${idx + 1}. $lesson\n")
             }
             sb.append("これらの経験も今回の発言や投票判断に活かしてね。")
@@ -30,7 +30,7 @@ data class AiLearningSnapshot(
 }
 
 object AiLearningLogic {
-    const val MAX_LESSONS = 6
+    const val MAX_LESSONS = 8
 
     val INITIAL_TACTICS = listOf(
         "占い師は2日目の朝に占い結果が出たら、自分が占い師だと名乗り出て結果をみんなに共有するのが基本だよ。",
@@ -42,13 +42,7 @@ object AiLearningLogic {
         winner: Winner,
         rawLesson: String?
     ): AiLearningSnapshot {
-        val cleaned = rawLesson
-            ?.replace("\n", " ")
-            ?.replace(Regex("\\s+"), " ")
-            ?.trim()
-            ?.take(140)
-            ?.takeIf { it.isNotBlank() }
-
+        val cleaned = cleanLesson(rawLesson)
         val updatedLessons = if (cleaned != null) {
             (listOf(cleaned) + current.lessons.filter { it != cleaned }).take(MAX_LESSONS)
         } else {
@@ -62,6 +56,54 @@ object AiLearningLogic {
             lessons = updatedLessons,
             lastReflection = cleaned ?: current.lastReflection
         )
+    }
+
+    fun addOnlineLesson(
+        current: AiLearningSnapshot,
+        rawLesson: String?
+    ): AiLearningSnapshot {
+        val body = cleanLesson(rawLesson) ?: return current
+        val tagged = if (body.startsWith("[オンライン観察]")) body else "[オンライン観察] $body"
+        val updatedLessons = (listOf(tagged) + current.lessons.filter { it != tagged }).take(MAX_LESSONS)
+        return current.copy(
+            lessons = updatedLessons,
+            lastReflection = tagged
+        )
+    }
+
+    /**
+     * Merges Host and Guest learning snapshots so both players' learned lessons and stats
+     * are adopted during 2-player local games.
+     */
+    fun merge(host: AiLearningSnapshot, guest: AiLearningSnapshot): AiLearningSnapshot {
+        val combinedLessons = mutableListOf<String>()
+        val maxLen = maxOf(host.lessons.size, guest.lessons.size)
+        // Interleave host and guest lessons so both players' knowledge is represented
+        for (i in 0 until maxLen) {
+            host.lessons.getOrNull(i)?.takeIf { it.isNotBlank() && it !in combinedLessons }?.let {
+                combinedLessons.add(it)
+            }
+            guest.lessons.getOrNull(i)?.takeIf { it.isNotBlank() && it !in combinedLessons }?.let {
+                combinedLessons.add(it)
+            }
+            if (combinedLessons.size >= MAX_LESSONS) break
+        }
+        return AiLearningSnapshot(
+            totalGames = host.totalGames + guest.totalGames,
+            villagerWins = host.villagerWins + guest.villagerWins,
+            werewolfWins = host.werewolfWins + guest.werewolfWins,
+            lessons = combinedLessons.take(MAX_LESSONS),
+            lastReflection = host.lastReflection ?: guest.lastReflection
+        )
+    }
+
+    private fun cleanLesson(raw: String?): String? {
+        return raw
+            ?.replace("\n", " ")
+            ?.replace(Regex("\\s+"), " ")
+            ?.trim()
+            ?.take(140)
+            ?.takeIf { it.isNotBlank() }
     }
 
     fun buildFallbackLesson(
@@ -82,6 +124,17 @@ object AiLearningLogic {
             Winner.WEREWOLF -> {
                 "人狼（$wolfText）が${totalDays}日目で逃げ切り勝利。村人は早めの情報整理、人狼は冷静な疑い分散や稀な占い師騙りが強い。"
             }
+        }
+    }
+
+    fun buildFallbackOnlineObservation(sampleText: String): String {
+        val hasSeer = sampleText.contains("占い") || sampleText.contains("白") || sampleText.contains("黒")
+        val hasCo = sampleText.contains("CO") || sampleText.contains("カミングアウト")
+        val hasVote = sampleText.contains("投票") || sampleText.contains("吊") || sampleText.contains("追放")
+        return when {
+            hasSeer && hasCo -> "占いCOのタイミングと白黒の伝え方を比較し、対抗COが出た時の発言のブレに注目する。"
+            hasVote -> "投票先の理由を具体的に聞き、曖昧に同調する人や話題をそらす人を優先的に調べる。"
+            else -> "序盤から短い質問を投げ合って反応の差を見ると、人狼の焦りや村人の素直な推理が見えやすい。"
         }
     }
 
@@ -157,6 +210,15 @@ class AiLearningStore(context: Context) {
         prefs.edit().putString(KEY_CPU_NAMES, arr.toString()).apply()
     }
 
+    fun loadMyPlayerName(): String {
+        return prefs.getString(KEY_MY_NAME, null)?.trim()?.take(12)?.takeIf { it.isNotEmpty() } ?: "あなた"
+    }
+
+    fun saveMyPlayerName(name: String) {
+        val cleaned = name.trim().take(12).ifEmpty { "あなた" }
+        prefs.edit().putString(KEY_MY_NAME, cleaned).apply()
+    }
+
     fun loadSelectedModel(): GemmaModelVariant {
         return GemmaModelVariant.fromId(prefs.getString(KEY_MODEL_VARIANT, null))
     }
@@ -169,6 +231,7 @@ class AiLearningStore(context: Context) {
         private const val PREFS_NAME = "werewolf_ai_learning"
         private const val KEY_SNAPSHOT = "snapshot_json"
         private const val KEY_CPU_NAMES = "cpu_names_json"
+        private const val KEY_MY_NAME = "my_player_name"
         private const val KEY_MODEL_VARIANT = "selected_model_variant"
     }
 }

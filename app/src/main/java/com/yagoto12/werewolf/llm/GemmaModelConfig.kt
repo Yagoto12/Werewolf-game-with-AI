@@ -5,6 +5,15 @@ import android.content.Context
 import java.io.File
 import kotlin.math.roundToInt
 
+enum class DeviceRamTier {
+    /** Under 6GB class RAM: cannot run any Gemma 4 model, Guest-only mode */
+    GUEST_ONLY,
+    /** 6GB-11GB class RAM: can run Gemma 4 E2B (Solo / Host / Guest) */
+    E2B_ONLY,
+    /** 12GB+ class RAM: can choose Gemma 4 E2B or E4B (Solo / Host / Guest) */
+    E4B_SUPPORTED
+}
+
 enum class GemmaModelVariant(
     val id: String,
     val displayName: String,
@@ -52,6 +61,9 @@ object GemmaModelConfig {
         "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm"
     const val MIN_VALID_SIZE_BYTES = 1_500_000_000L
 
+    // 6GB Android devices typically report ~5.2–5.8 GB via ActivityManager.MemoryInfo.totalMem
+    const val MIN_RAM_FOR_E2B_BYTES = 5_000_000_000L
+
     // 12GB Android devices typically report ~11.1–11.8 GB via ActivityManager.MemoryInfo.totalMem
     const val MIN_RAM_FOR_E4B_BYTES = 11_000_000_000L
 
@@ -80,8 +92,20 @@ object GemmaModelConfig {
         return info.totalMem
     }
 
+    fun getRamTier(totalRamBytes: Long): DeviceRamTier {
+        return when {
+            totalRamBytes >= MIN_RAM_FOR_E4B_BYTES -> DeviceRamTier.E4B_SUPPORTED
+            totalRamBytes >= MIN_RAM_FOR_E2B_BYTES -> DeviceRamTier.E2B_ONLY
+            else -> DeviceRamTier.GUEST_ONLY
+        }
+    }
+
+    fun supportsAnyModel(totalRamBytes: Long): Boolean {
+        return getRamTier(totalRamBytes) != DeviceRamTier.GUEST_ONLY
+    }
+
     fun supportsE4B(totalRamBytes: Long): Boolean {
-        return totalRamBytes >= MIN_RAM_FOR_E4B_BYTES
+        return getRamTier(totalRamBytes) == DeviceRamTier.E4B_SUPPORTED
     }
 
     fun formatRamGb(totalRamBytes: Long): String {

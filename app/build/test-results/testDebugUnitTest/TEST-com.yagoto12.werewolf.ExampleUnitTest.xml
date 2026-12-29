@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.yagoto12.werewolf.ExampleUnitTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-12-29T10:54:18.870Z" hostname="devbox" time="0.033">
+<testsuite name="com.yagoto12.werewolf.ExampleUnitTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-12-29T12:32:43.583Z" hostname="devbox" time="0.016">
   <properties/>
-  <testcase name="addition_isCorrect" classname="com.yagoto12.werewolf.ExampleUnitTest" time="0.008"/>
+  <testcase name="addition_isCorrect" classname="com.yagoto12.werewolf.ExampleUnitTest" time="0.005"/>
   <system-out><![CDATA[]]></system-out>
   <system-err><![CDATA[]]></system-err>
 </testsuite>

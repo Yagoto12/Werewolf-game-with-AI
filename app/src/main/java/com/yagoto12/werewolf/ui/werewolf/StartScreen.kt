@@ -30,12 +30,17 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.Nfc
 import androidx.compose.material.icons.rounded.NightlightRound
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Psychology
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -69,8 +74,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.yagoto12.werewolf.game.AiLearningSnapshot
 import com.yagoto12.werewolf.game.GameConfig
+import com.yagoto12.werewolf.game.MultiplayerMode
 import com.yagoto12.werewolf.game.WerewolfRoster
 import com.yagoto12.werewolf.game.WerewolfUiState
+import com.yagoto12.werewolf.llm.DeviceRamTier
 import com.yagoto12.werewolf.llm.GemmaModelConfig
 import com.yagoto12.werewolf.llm.GemmaModelVariant
 import com.yagoto12.werewolf.ui.chat.LlmBackendType
@@ -103,6 +110,13 @@ internal fun expressiveScallopShape(lobes: Int = 9, depth: Float = 0.09f): Shape
 fun WerewolfStartScreen(
     uiState: WerewolfUiState,
     onStartGame: () -> Unit,
+    onSelectSoloMode: () -> Unit,
+    onStartHostMode: () -> Unit,
+    onStartGuestMode: () -> Unit,
+    onConnectHostManual: (String) -> Unit,
+    onDisconnectMultiplayer: () -> Unit,
+    onOpenOnlineObserver: () -> Unit,
+    onUpdateMyPlayerName: (String) -> Unit,
     onUpdateTotalPlayers: (Int) -> Unit,
     onUpdateWerewolfCount: (Int) -> Unit,
     onUpdateSeerCount: (Int) -> Unit,
@@ -120,6 +134,9 @@ fun WerewolfStartScreen(
     val config = uiState.config
     var editingCpuIndex by remember { mutableStateOf<Int?>(null) }
     var editingCpuText by remember { mutableStateOf("") }
+    var editingMyName by remember { mutableStateOf(false) }
+    var myNameDraft by remember { mutableStateOf(uiState.myPlayerName) }
+    var manualAddress by remember { mutableStateOf("") }
 
     editingCpuIndex?.let { idx ->
         val defaultName = WerewolfRoster.DEFAULT_AI_NAMES.getOrElse(idx) { "CPU ${idx + 1}" }
@@ -142,14 +159,36 @@ fun WerewolfStartScreen(
                         onUpdateCpuName(idx, editingCpuText)
                         editingCpuIndex = null
                     }
-                ) {
-                    Text("決定")
-                }
+                ) { Text("決定") }
             },
             dismissButton = {
-                TextButton(onClick = { editingCpuIndex = null }) {
-                    Text("キャンセル")
-                }
+                TextButton(onClick = { editingCpuIndex = null }) { Text("キャンセル") }
+            }
+        )
+    }
+
+    if (editingMyName) {
+        AlertDialog(
+            onDismissRequest = { editingMyName = false },
+            title = { Text("あなたの名前を変更") },
+            text = {
+                OutlinedTextField(
+                    value = myNameDraft,
+                    onValueChange = { myNameDraft = it.take(12) },
+                    singleLine = true,
+                    label = { Text("プレイヤー名（最大12文字）") },
+                    placeholder = { Text("あなた") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    onUpdateMyPlayerName(myNameDraft)
+                    editingMyName = false
+                }) { Text("決定") }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingMyName = false }) { Text("キャンセル") }
             }
         )
     }
@@ -176,26 +215,26 @@ fun WerewolfStartScreen(
                 .padding(horizontal = 20.dp, vertical = 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
             // M3E Expressive Hero Emblem
             Surface(
                 shape = expressiveScallopShape(lobes = 9, depth = 0.08f),
                 color = MaterialTheme.colorScheme.primaryContainer,
                 tonalElevation = 4.dp,
-                modifier = Modifier.size(96.dp)
+                modifier = Modifier.size(92.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.Rounded.NightlightRound,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(44.dp)
+                        modifier = Modifier.size(42.dp)
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
             Text(
                 text = "AI 人狼ゲーム",
@@ -206,139 +245,182 @@ fun WerewolfStartScreen(
 
             Spacer(modifier = Modifier.height(4.dp))
 
+            val modelTag = if (uiState.ramTier == DeviceRamTier.GUEST_ONLY) {
+                "子機専用モード（親機AIで動作）"
+            } else {
+                "Powered by ${uiState.selectedModel.displayName} (On-Device)"
+            }
             Text(
-                text = "Powered by ${uiState.selectedModel.displayName} (On-Device)",
+                text = modelTag,
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary
             )
 
-            Spacer(modifier = Modifier.height(18.dp))
-
-            // Summary Pills
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                RulePillCard(
-                    icon = Icons.Rounded.Groups,
-                    title = "${config.safeTotalPlayers}人村",
-                    subtitle = "あなた + CPU ${config.safeTotalPlayers - 1}人",
-                    modifier = Modifier.weight(1f)
-                )
-                RulePillCard(
-                    icon = Icons.Rounded.Shuffle,
-                    title = "ランダム配役",
-                    subtitle = config.roleSummary(),
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Game Setup Card (5-8 players, 0-1 Seer, 1-2 Werewolves)
-            GameSettingsCard(
-                config = config,
-                onUpdateTotalPlayers = onUpdateTotalPlayers,
-                onUpdateWerewolfCount = onUpdateWerewolfCount,
-                onUpdateSeerCount = onUpdateSeerCount
+            // Mode Selection & NFC NameDrop Pairing Card
+            ModeAndNfcCard(
+                uiState = uiState,
+                manualAddress = manualAddress,
+                onManualAddressChange = { manualAddress = it },
+                onSelectSoloMode = onSelectSoloMode,
+                onStartHostMode = onStartHostMode,
+                onStartGuestMode = onStartGuestMode,
+                onConnectHostManual = onConnectHostManual,
+                onDisconnectMultiplayer = onDisconnectMultiplayer,
+                onEditMyName = {
+                    myNameDraft = uiState.myPlayerName
+                    editingMyName = true
+                }
             )
 
-            Spacer(modifier = Modifier.height(14.dp))
+            uiState.errorMessage?.let { err ->
+                Spacer(modifier = Modifier.height(10.dp))
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = err,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(12.dp)
+                    )
+                }
+            }
 
-            // Editable AI Cast Card
-            Card(
-                shape = RoundedCornerShape(28.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                ),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(18.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Rounded.AutoAwesome,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "CPU メンバー（タップで名前変更）",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
-                            )
-                        }
-                        if (uiState.customCpuNames != WerewolfRoster.DEFAULT_AI_NAMES) {
-                            TextButton(
-                                onClick = onResetCpuNames,
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-                            ) {
-                                Text("戻す", style = MaterialTheme.typography.labelSmall)
+            // Solo & Host configuration panels (hidden for Guest)
+            if (!uiState.isGuest) {
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    RulePillCard(
+                        icon = Icons.Rounded.Groups,
+                        title = "${config.safeTotalPlayers}人村",
+                        subtitle = if (uiState.isHostMultiplayer) {
+                            "2人 + CPU ${config.safeTotalPlayers - 2}人"
+                        } else {
+                            "あなた + CPU ${config.safeTotalPlayers - 1}人"
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    RulePillCard(
+                        icon = Icons.Rounded.Shuffle,
+                        title = "ランダム配役",
+                        subtitle = config.roleSummary(),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                GameSettingsCard(
+                    config = config,
+                    onUpdateTotalPlayers = onUpdateTotalPlayers,
+                    onUpdateWerewolfCount = onUpdateWerewolfCount,
+                    onUpdateSeerCount = onUpdateSeerCount
+                )
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // Editable AI Cast Card
+                Card(
+                    shape = RoundedCornerShape(28.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(18.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "CPU メンバー（タップで名前変更）",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                                )
+                            }
+                            if (uiState.customCpuNames != WerewolfRoster.DEFAULT_AI_NAMES) {
+                                TextButton(
+                                    onClick = onResetCpuNames,
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                                ) { Text("戻す", style = MaterialTheme.typography.labelSmall) }
                             }
                         }
-                    }
-                    Spacer(modifier = Modifier.height(12.dp))
-                    val aiNames = WerewolfRoster.previewAiNames(
-                        totalPlayers = config.safeTotalPlayers,
-                        customNames = uiState.customCpuNames
-                    )
-                    val badgeColors = listOf(
-                        MaterialTheme.colorScheme.primaryContainer,
-                        MaterialTheme.colorScheme.secondaryContainer,
-                        MaterialTheme.colorScheme.tertiaryContainer,
-                        MaterialTheme.colorScheme.surfaceVariant
-                    )
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        aiNames.forEachIndexed { idx, name ->
-                            Surface(
-                                shape = RoundedCornerShape(18.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(18.dp))
-                                    .clickable {
-                                        editingCpuIndex = idx
-                                        editingCpuText = name
-                                    }
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                        Spacer(modifier = Modifier.height(12.dp))
+                        val aiNames = WerewolfRoster.previewAiNames(
+                            totalPlayers = config.safeTotalPlayers,
+                            customNames = uiState.customCpuNames,
+                            includeGuest = uiState.isHostMultiplayer
+                        )
+                        val badgeColors = listOf(
+                            MaterialTheme.colorScheme.primaryContainer,
+                            MaterialTheme.colorScheme.secondaryContainer,
+                            MaterialTheme.colorScheme.tertiaryContainer,
+                            MaterialTheme.colorScheme.surfaceVariant
+                        )
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            aiNames.forEachIndexed { idx, name ->
+                                Surface(
+                                    shape = RoundedCornerShape(18.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(18.dp))
+                                        .clickable {
+                                            editingCpuIndex = idx
+                                            editingCpuText = name
+                                        }
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(28.dp)
-                                            .clip(CircleShape)
-                                            .background(badgeColors[idx % badgeColors.size]),
-                                        contentAlignment = Alignment.Center
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(28.dp)
+                                                .clip(CircleShape)
+                                                .background(badgeColors[idx % badgeColors.size]),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = name.take(1),
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontWeight = FontWeight.Bold
+                                                ),
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(6.dp))
                                         Text(
-                                            text = name.take(1),
-                                            style = MaterialTheme.typography.labelMedium.copy(
-                                                fontWeight = FontWeight.Bold
-                                            ),
-                                            color = MaterialTheme.colorScheme.onSurface
+                                            text = name,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Icon(
+                                            imageVector = Icons.Rounded.Edit,
+                                            contentDescription = "名前変更",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(14.dp)
                                         )
                                     }
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = name,
-                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Icon(
-                                        imageVector = Icons.Rounded.Edit,
-                                        contentDescription = "名前変更",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(14.dp)
-                                    )
                                 }
                             }
                         }
@@ -348,17 +430,21 @@ fun WerewolfStartScreen(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // AI Learning Memory Card
+            // AI Learning Memory Card + Online Werewolf Observer button
             AiLearningCard(
-                learning = uiState.learning,
+                learning = uiState.effectiveLearning,
+                isMerged = uiState.mergedMatchLearning != null,
+                canObserveOnline = uiState.canHostOrSolo && !uiState.isGuest,
+                onOpenOnlineObserver = onOpenOnlineObserver,
                 onResetLearning = onResetLearning
             )
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Model Status, 12GB+ E4B Selector & Backend Card
+            // Model Status Card
             ModelStatusCard(
                 modelStatus = uiState.modelStatus,
+                ramTier = uiState.ramTier,
                 selectedModel = uiState.selectedModel,
                 totalRamBytes = uiState.totalRamBytes,
                 isE4BSupported = uiState.isE4BSupported,
@@ -372,34 +458,242 @@ fun WerewolfStartScreen(
 
             Spacer(modifier = Modifier.height(20.dp))
 
-            // M3E Expressive Large Pill CTA Button
-            val isReady = uiState.modelStatus is ModelStatus.Ready
-            Button(
-                onClick = onStartGame,
-                enabled = isReady,
-                shape = RoundedCornerShape(32.dp),
-                contentPadding = PaddingValues(horizontal = 32.dp, vertical = 18.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(64.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.PlayArrow,
-                    contentDescription = null,
-                    modifier = Modifier.size(26.dp)
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Text(
-                    text = if (isReady) "${config.safeTotalPlayers}人で人狼を始める" else "AIモデルの準備が必要です",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                )
+            // Start CTA (hidden/disabled for Guest waiting for Host)
+            if (!uiState.isGuest) {
+                val isModelReady = uiState.modelStatus is ModelStatus.Ready
+                val canStart = uiState.canHostOrSolo && isModelReady &&
+                    (!uiState.isHostMultiplayer || uiState.isGuestConnected)
+                Button(
+                    onClick = onStartGame,
+                    enabled = canStart,
+                    shape = RoundedCornerShape(32.dp),
+                    contentPadding = PaddingValues(horizontal = 32.dp, vertical = 18.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(64.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        modifier = Modifier.size(26.dp)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    val ctaText = when {
+                        !isModelReady -> "AIモデルの準備が必要です"
+                        uiState.isHostMultiplayer && !uiState.isGuestConnected -> "子機のタッチ接続を待っています"
+                        uiState.isHostMultiplayer -> "2人＋AIで人狼を始める"
+                        else -> "${config.safeTotalPlayers}人で人狼を始める"
+                    }
+                    Text(
+                        text = ctaText,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(16.dp))
+        }
+    }
+}
+
+@Composable
+private fun ModeAndNfcCard(
+    uiState: WerewolfUiState,
+    manualAddress: String,
+    onManualAddressChange: (String) -> Unit,
+    onSelectSoloMode: () -> Unit,
+    onStartHostMode: () -> Unit,
+    onStartGuestMode: () -> Unit,
+    onConnectHostManual: (String) -> Unit,
+    onDisconnectMultiplayer: () -> Unit,
+    onEditMyName: () -> Unit
+) {
+    Card(
+        shape = RoundedCornerShape(28.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        ),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(18.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Rounded.Nfc,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "プレイモード",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable(onClick = onEditMyName)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Rounded.Person, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(uiState.myPlayerName, style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+
+            if (!uiState.canHostOrSolo) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "この端末はメモリ不足（${GemmaModelConfig.formatRamGb(uiState.totalRamBytes)}）のため、子機専用です。親機にNFCでタッチして参加してね！",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilterChip(
+                    selected = uiState.multiplayerMode == MultiplayerMode.SOLO,
+                    onClick = onSelectSoloMode,
+                    enabled = uiState.canHostOrSolo,
+                    label = { Text("1人") },
+                    modifier = Modifier.weight(1f)
+                )
+                FilterChip(
+                    selected = uiState.multiplayerMode == MultiplayerMode.HOST,
+                    onClick = onStartHostMode,
+                    enabled = uiState.canHostOrSolo,
+                    leadingIcon = {
+                        Icon(Icons.Rounded.WifiTethering, contentDescription = null, modifier = Modifier.size(16.dp))
+                    },
+                    label = { Text("親機") },
+                    modifier = Modifier.weight(1f)
+                )
+                FilterChip(
+                    selected = uiState.multiplayerMode == MultiplayerMode.GUEST,
+                    onClick = onStartGuestMode,
+                    leadingIcon = {
+                        Icon(Icons.Rounded.Smartphone, contentDescription = null, modifier = Modifier.size(16.dp))
+                    },
+                    label = { Text("子機") },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            // Host / Guest NameDrop NFC Pairing Panel
+            if (uiState.multiplayerMode == MultiplayerMode.HOST || uiState.multiplayerMode == MultiplayerMode.GUEST) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = if (uiState.isGuestConnected) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHigh
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Surface(
+                            shape = expressiveScallopShape(lobes = 10, depth = 0.08f),
+                            color = if (uiState.isGuestConnected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.secondaryContainer
+                            },
+                            modifier = Modifier.size(64.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Nfc,
+                                    contentDescription = null,
+                                    tint = if (uiState.isGuestConnected) {
+                                        MaterialTheme.colorScheme.onPrimary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSecondaryContainer
+                                    },
+                                    modifier = Modifier.size(32.dp)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = uiState.connectionStatusMessage ?: if (uiState.isHostMultiplayer) {
+                                "子機を背面にタッチしてね！"
+                            } else {
+                                "親機を背面にタッチしてね！"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            textAlign = TextAlign.Center
+                        )
+
+                        if (uiState.isHostMultiplayer && !uiState.isGuestConnected && uiState.hostAddressText != null) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = "手動接続用: ${uiState.hostAddressText}",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+
+                        if (uiState.isGuest && !uiState.isGuestConnected) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                OutlinedTextField(
+                                    value = manualAddress,
+                                    onValueChange = onManualAddressChange,
+                                    singleLine = true,
+                                    placeholder = { Text("例: 192.168.1.10:45678") },
+                                    label = { Text("手動接続 (IP:ポート)") },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                FilledTonalButton(onClick = { onConnectHostManual(manualAddress) }) {
+                                    Text("接続")
+                                }
+                            }
+                        }
+
+                        if (uiState.isGuestConnected || uiState.isHostWaiting) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            TextButton(onClick = onDisconnectMultiplayer) {
+                                Text(if (uiState.isGuestConnected) "接続を切る" else "待機をやめる")
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -437,7 +731,7 @@ private fun GameSettingsCard(
             Spacer(modifier = Modifier.height(12.dp))
 
             Text(
-                text = "人数（あなた含む）",
+                text = "人数（人間含む）",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -503,6 +797,9 @@ private fun GameSettingsCard(
 @Composable
 private fun AiLearningCard(
     learning: AiLearningSnapshot,
+    isMerged: Boolean,
+    canObserveOnline: Boolean,
+    onOpenOnlineObserver: () -> Unit,
     onResetLearning: () -> Unit
 ) {
     Card(
@@ -527,12 +824,16 @@ private fun AiLearningCard(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "AI 学習メモリ（${learning.totalGames}戦）",
+                        text = if (isMerged) {
+                            "AI 学習メモリ（2人統合: ${learning.totalGames}戦）"
+                        } else {
+                            "AI 学習メモリ（${learning.totalGames}戦）"
+                        },
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onTertiaryContainer
                     )
                 }
-                if (learning.totalGames > 0) {
+                if (learning.totalGames > 0 || learning.lessons.isNotEmpty()) {
                     IconButton(onClick = onResetLearning, modifier = Modifier.size(32.dp)) {
                         Icon(
                             imageVector = Icons.Rounded.DeleteOutline,
@@ -545,9 +846,9 @@ private fun AiLearningCard(
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            if (learning.totalGames == 0) {
+            if (learning.totalGames == 0 && learning.lessons.isEmpty()) {
                 Text(
-                    text = "初期知識：占い師の2日目朝CO・人狼の稀な占い師騙りを習得済み。対戦を重ねるとさらに学習します。",
+                    text = "初期知識：占い師の2日目朝CO・人狼の稀な占い師騙りを習得済み。対戦やオンライン観察でさらに学習します。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f)
                 )
@@ -566,6 +867,18 @@ private fun AiLearningCard(
                             color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.9f)
                         )
                     }
+                }
+            }
+
+            if (canObserveOnline) {
+                Spacer(modifier = Modifier.height(10.dp))
+                FilledTonalButton(
+                    onClick = onOpenOnlineObserver,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Rounded.Public, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("人狼オンラインを観察して学習")
                 }
             }
         }
@@ -611,6 +924,7 @@ private fun RulePillCard(
 @Composable
 private fun ModelStatusCard(
     modelStatus: ModelStatus,
+    ramTier: DeviceRamTier,
     selectedModel: GemmaModelVariant,
     totalRamBytes: Long,
     isE4BSupported: Boolean,
@@ -629,7 +943,6 @@ private fun ModelStatusCard(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(18.dp)) {
-            // Model Variant Selector (E4B unlocked on 12GB+ RAM devices)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -653,6 +966,16 @@ private fun ModelStatusCard(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+
+            if (ramTier == DeviceRamTier.GUEST_ONLY) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "メモリが 6GB 未満のため、この端末ではAIモデルを実行できません。子機として親機に接続すれば、親機のGemmaが思考して一緒に遊べます！",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                return@Column
             }
 
             if (isE4BSupported) {

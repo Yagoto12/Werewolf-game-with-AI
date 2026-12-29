@@ -1,15 +1,17 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.yagoto12.werewolf.game.WerewolfRosterTest" tests="9" skipped="0" failures="0" errors="0" timestamp="2026-12-29T10:54:18.916Z" hostname="devbox" time="0.174">
+<testsuite name="com.yagoto12.werewolf.game.WerewolfRosterTest" tests="11" skipped="0" failures="0" errors="0" timestamp="2026-12-29T12:32:43.616Z" hostname="devbox" time="0.189">
   <properties/>
-  <testcase name="checkWinnerCountsSeerAsVillageTeam" classname="com.yagoto12.werewolf.game.WerewolfRosterTest" time="0.118"/>
+  <testcase name="checkWinnerCountsSeerAsVillageTeam" classname="com.yagoto12.werewolf.game.WerewolfRosterTest" time="0.114"/>
   <testcase name="customConfigAssignsCorrectRolesFor5To8Players" classname="com.yagoto12.werewolf.game.WerewolfRosterTest" time="0.011"/>
-  <testcase name="pickNextSpeakerAvoidsRepeatingLastSpeakerAndPrefersMentioned" classname="com.yagoto12.werewolf.game.WerewolfRosterTest" time="0.007"/>
-  <testcase name="ramDetectionUnlocksE4BAt12GbClassOnly" classname="com.yagoto12.werewolf.game.WerewolfRosterTest" time="0.001"/>
-  <testcase name="speechPacingUses1To3SecondsNormallyAndTighterGapForInterjections" classname="com.yagoto12.werewolf.game.WerewolfRosterTest" time="0.006"/>
-  <testcase name="learningLogicIncludesInitialSeerAndBluffTacticsEvenAtZeroGames" classname="com.yagoto12.werewolf.game.WerewolfRosterTest" time="0.023"/>
-  <testcase name="customCpuNamesAreAppliedAndBlankFallsBackToDefault" classname="com.yagoto12.werewolf.game.WerewolfRosterTest" time="0.001"/>
+  <testcase name="pickNextSpeakerAvoidsRepeatingLastSpeakerAndPrefersMentioned" classname="com.yagoto12.werewolf.game.WerewolfRosterTest" time="0.015"/>
+  <testcase name="ramTierDetectsGuestOnlyE2BAndE4B" classname="com.yagoto12.werewolf.game.WerewolfRosterTest" time="0.001"/>
+  <testcase name="nfcProtocolAndGuestMaskingWork" classname="com.yagoto12.werewolf.game.WerewolfRosterTest" time="0.013"/>
+  <testcase name="speechPacingUses1To3SecondsNormallyAndTighterGapForInterjections" classname="com.yagoto12.werewolf.game.WerewolfRosterTest" time="0.009"/>
+  <testcase name="customCpuNamesAreAppliedAndBlankFallsBackToDefault" classname="com.yagoto12.werewolf.game.WerewolfRosterTest" time="0.002"/>
   <testcase name="werewolfSelectionIsRandomAcrossRuns" classname="com.yagoto12.werewolf.game.WerewolfRosterTest" time="0.004"/>
+  <testcase name="twoPlayerRosterCreatesHostGuestAndRemainingAi" classname="com.yagoto12.werewolf.game.WerewolfRosterTest" time="0.001"/>
   <testcase name="rosterHasOneHumanFourAiOneWerewolfFourVillagers" classname="com.yagoto12.werewolf.game.WerewolfRosterTest" time="0.0"/>
+  <testcase name="learningLogicMergesBothPlayersAndAddsOnlineLessons" classname="com.yagoto12.werewolf.game.WerewolfRosterTest" time="0.013"/>
   <system-out><![CDATA[]]></system-out>
   <system-err><![CDATA[]]></system-err>
 </testsuite>

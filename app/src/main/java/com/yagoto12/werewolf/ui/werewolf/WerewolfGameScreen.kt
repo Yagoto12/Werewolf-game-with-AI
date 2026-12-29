@@ -89,35 +89,54 @@ fun WerewolfApp(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
-    if (uiState.phase == GamePhase.START) {
-        WerewolfStartScreen(
-            uiState = uiState,
-            onStartGame = { viewModel.startNewGame() },
-            onUpdateTotalPlayers = { viewModel.updateTotalPlayers(it) },
-            onUpdateWerewolfCount = { viewModel.updateWerewolfCount(it) },
-            onUpdateSeerCount = { viewModel.updateSeerCount(it) },
-            onUpdateCpuName = { index, name -> viewModel.updateCpuName(index, name) },
-            onResetCpuNames = { viewModel.resetCpuNames() },
-            onSelectModel = { viewModel.selectModel(it) },
-            onResetLearning = { viewModel.resetLearning() },
-            onDownloadModel = { viewModel.startDownload() },
-            onCancelDownload = { viewModel.cancelDownload() },
-            onRecheckModel = { viewModel.checkAndLoadModel() },
-            onSwitchBackend = { viewModel.switchBackend(it) }
-        )
-    } else {
-        WerewolfGameScreen(
-            uiState = uiState,
-            onBackToStart = { viewModel.returnToStart() },
-            onBeginDiscussion = { viewModel.beginDayDiscussion() },
-            onSendMessage = { viewModel.sendHumanMessage(it) },
-            onToggleAutoChat = { viewModel.toggleAutoChat() },
-            onMoveToVote = { viewModel.moveToVoting() },
-            onSubmitVote = { viewModel.submitVote(it) },
-            onSubmitSeerInspection = { viewModel.submitSeerInspection(it) },
-            onSubmitNightAttack = { viewModel.submitNightAttack(it) },
-            onPlayAgain = { viewModel.startNewGame() }
-        )
+    when (uiState.phase) {
+        GamePhase.START -> {
+            WerewolfStartScreen(
+                uiState = uiState,
+                onStartGame = { viewModel.startNewGame() },
+                onSelectSoloMode = { viewModel.selectSoloMode() },
+                onStartHostMode = { viewModel.startHostMode() },
+                onStartGuestMode = { viewModel.startGuestMode() },
+                onConnectHostManual = { viewModel.connectToHostManual(it) },
+                onDisconnectMultiplayer = { viewModel.disconnectMultiplayer() },
+                onOpenOnlineObserver = { viewModel.openOnlineObserver() },
+                onUpdateMyPlayerName = { viewModel.updateMyPlayerName(it) },
+                onUpdateTotalPlayers = { viewModel.updateTotalPlayers(it) },
+                onUpdateWerewolfCount = { viewModel.updateWerewolfCount(it) },
+                onUpdateSeerCount = { viewModel.updateSeerCount(it) },
+                onUpdateCpuName = { index, name -> viewModel.updateCpuName(index, name) },
+                onResetCpuNames = { viewModel.resetCpuNames() },
+                onSelectModel = { viewModel.selectModel(it) },
+                onResetLearning = { viewModel.resetLearning() },
+                onDownloadModel = { viewModel.startDownload() },
+                onCancelDownload = { viewModel.cancelDownload() },
+                onRecheckModel = { viewModel.checkAndLoadModel() },
+                onSwitchBackend = { viewModel.switchBackend(it) }
+            )
+        }
+
+        GamePhase.ONLINE_OBSERVER -> {
+            OnlineObserverScreen(
+                uiState = uiState,
+                onBack = { viewModel.closeOnlineObserver() },
+                onAnalyzeLog = { viewModel.analyzeOnlineLog(it) }
+            )
+        }
+
+        else -> {
+            WerewolfGameScreen(
+                uiState = uiState,
+                onBackToStart = { viewModel.returnToStart() },
+                onBeginDiscussion = { viewModel.beginDayDiscussion() },
+                onSendMessage = { viewModel.sendHumanMessage(it) },
+                onToggleAutoChat = { viewModel.toggleAutoChat() },
+                onMoveToVote = { viewModel.moveToVoting() },
+                onSubmitVote = { viewModel.submitVote(it) },
+                onSubmitSeerInspection = { viewModel.submitSeerInspection(it) },
+                onSubmitNightAttack = { viewModel.submitNightAttack(it) },
+                onPlayAgain = { viewModel.startNewGame() }
+            )
+        }
     }
 }
 
@@ -136,6 +155,7 @@ private fun WerewolfGameScreen(
     onPlayAgain: () -> Unit
 ) {
     var inputText by rememberSaveable { mutableStateOf("") }
+    val myPlayerId = uiState.myPlayerId
 
     Scaffold(
         topBar = {
@@ -153,15 +173,16 @@ private fun WerewolfGameScreen(
                             GamePhase.DAY_VOTE -> "${uiState.day}日目・投票"
                             GamePhase.NIGHT_ACTION -> "${uiState.day}日目・夜"
                             GamePhase.GAME_OVER -> "ゲーム終了"
-                            GamePhase.START -> "AI 人狼"
+                            GamePhase.START, GamePhase.ONLINE_OBSERVER -> "AI 人狼"
                         }
                         Text(phaseTitle, style = MaterialTheme.typography.titleMedium)
-                        val humanRole = uiState.humanPlayer?.role
-                        if (humanRole != null && uiState.phase != GamePhase.ROLE_REVEAL) {
+                        val myRole = uiState.myPlayer?.role
+                        if (myRole != null && uiState.phase != GamePhase.ROLE_REVEAL) {
+                            val roleSuffix = if (uiState.isGuest) "（子機）" else if (uiState.isHostMultiplayer) "（親機）" else ""
                             Text(
-                                text = "あなたの役職: ${humanRole.displayName}",
+                                text = "あなたの役職: ${myRole.displayName}$roleSuffix",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = when (humanRole) {
+                                color = when (myRole) {
                                     Role.WEREWOLF -> MaterialTheme.colorScheme.error
                                     Role.SEER -> MaterialTheme.colorScheme.tertiary
                                     Role.VILLAGER -> MaterialTheme.colorScheme.primary
@@ -171,7 +192,7 @@ private fun WerewolfGameScreen(
                     }
                 },
                 actions = {
-                    if (uiState.phase == GamePhase.DAY_DISCUSSION) {
+                    if (uiState.phase == GamePhase.DAY_DISCUSSION && !uiState.isGuest) {
                         IconButton(onClick = onToggleAutoChat) {
                             Icon(
                                 imageVector = if (uiState.isAutoChatEnabled) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
@@ -201,8 +222,9 @@ private fun WerewolfGameScreen(
             when (uiState.phase) {
                 GamePhase.ROLE_REVEAL -> {
                     RoleRevealView(
-                        humanPlayer = uiState.humanPlayer,
+                        myPlayer = uiState.myPlayer,
                         fellowWerewolves = uiState.fellowWerewolves,
+                        isGuest = uiState.isGuest,
                         onBeginDiscussion = onBeginDiscussion
                     )
                 }
@@ -216,24 +238,19 @@ private fun WerewolfGameScreen(
                 }
 
                 else -> {
-                    // Player status strip
-                    PlayerStatusStrip(players = uiState.players)
-
-                    // Secret info bar for human Werewolf (partner) or Seer (inspection results)
+                    PlayerStatusStrip(players = uiState.players, myPlayerId = myPlayerId)
                     SecretInfoBanner(uiState = uiState)
-
                     HorizontalDivider()
 
-                    // Discussion / Game log
                     GameLogList(
                         logs = uiState.logs,
+                        myPlayerId = myPlayerId,
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
                     )
 
-                    // Active AI indicator
-                    if (uiState.isAiThinking) {
+                    if (uiState.isAiThinking || uiState.activeSpeakerName != null) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -243,7 +260,7 @@ private fun WerewolfGameScreen(
                             CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "${uiState.activeSpeakerName ?: "AI"} が発言中...（いつでも割り込み送信OK）",
+                                text = "${uiState.activeSpeakerName ?: "AI"} …（いつでも割り込み送信OK）",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -269,11 +286,10 @@ private fun WerewolfGameScreen(
 
                     HorizontalDivider()
 
-                    // Bottom action area depending on phase
                     when (uiState.phase) {
                         GamePhase.DAY_DISCUSSION -> {
-                            val humanAlive = uiState.humanPlayer?.isAlive == true
-                            if (humanAlive) {
+                            val meAlive = uiState.myPlayer?.isAlive == true
+                            if (meAlive) {
                                 DiscussionInputBar(
                                     value = inputText,
                                     onValueChange = { inputText = it },
@@ -283,7 +299,7 @@ private fun WerewolfGameScreen(
                                         onSendMessage(msg)
                                     }
                                 )
-                            } else {
+                            } else if (!uiState.isGuest) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -303,18 +319,31 @@ private fun WerewolfGameScreen(
                                         Text("投票へ進む")
                                     }
                                 }
+                            } else {
+                                Text(
+                                    text = "脱落しました。観戦中です…",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.padding(14.dp)
+                                )
                             }
                         }
 
                         GamePhase.DAY_VOTE -> {
-                            val human = uiState.humanPlayer
-                            if (human != null && human.isAlive && !uiState.isAiThinking) {
+                            val me = uiState.myPlayer
+                            if (me != null && me.isAlive && !uiState.myHasVoted && !uiState.isAiThinking) {
                                 TargetSelectionPanel(
                                     title = "追放するプレイヤーに投票",
-                                    candidates = uiState.alivePlayers.filter { !it.isHuman },
+                                    candidates = uiState.alivePlayers.filter { it.id != myPlayerId },
                                     actionLabel = "投票",
                                     accentType = SelectionAccent.PRIMARY,
                                     onSelect = onSubmitVote
+                                )
+                            } else if (uiState.myHasVoted) {
+                                Text(
+                                    text = "投票済み！他のプレイヤーの投票を待っています…",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(14.dp)
                                 )
                             }
                         }
@@ -322,10 +351,10 @@ private fun WerewolfGameScreen(
                         GamePhase.NIGHT_ACTION -> {
                             when (uiState.nightSubPhase) {
                                 NightSubPhase.HUMAN_SEER -> {
-                                    val inspectedIds = uiState.humanSeerResults.map { it.targetId }.toSet()
+                                    val inspectedIds = uiState.mySeerResults.map { it.targetId }.toSet()
                                     val candidates = uiState.alivePlayers
-                                        .filter { !it.isHuman && it.id !in inspectedIds }
-                                        .ifEmpty { uiState.alivePlayers.filter { !it.isHuman } }
+                                        .filter { it.id != myPlayerId && it.id !in inspectedIds }
+                                        .ifEmpty { uiState.alivePlayers.filter { it.id != myPlayerId } }
                                     TargetSelectionPanel(
                                         title = "今夜占う相手を選んでください",
                                         candidates = candidates,
@@ -345,6 +374,15 @@ private fun WerewolfGameScreen(
                                     )
                                 }
 
+                                NightSubPhase.WAITING_PARTNER -> {
+                                    Text(
+                                        text = "夜が更けています…（もう1人のプレイヤーの行動待ち）",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(14.dp)
+                                    )
+                                }
+
                                 else -> Unit
                             }
                         }
@@ -360,7 +398,7 @@ private fun WerewolfGameScreen(
 @Composable
 private fun SecretInfoBanner(uiState: WerewolfUiState) {
     val fellows = uiState.fellowWerewolves
-    val seerResults = uiState.humanSeerResults
+    val seerResults = uiState.mySeerResults
     if (fellows.isEmpty() && seerResults.isEmpty()) return
 
     Column(
@@ -402,11 +440,12 @@ private fun SecretInfoBanner(uiState: WerewolfUiState) {
 
 @Composable
 private fun RoleRevealView(
-    humanPlayer: Player?,
+    myPlayer: Player?,
     fellowWerewolves: List<Player>,
+    isGuest: Boolean,
     onBeginDiscussion: () -> Unit
 ) {
-    val role = humanPlayer?.role ?: Role.VILLAGER
+    val role = myPlayer?.role ?: Role.VILLAGER
     val containerColor = when (role) {
         Role.WEREWOLF -> MaterialTheme.colorScheme.errorContainer
         Role.SEER -> MaterialTheme.colorScheme.tertiaryContainer
@@ -487,17 +526,25 @@ private fun RoleRevealView(
                     }
                 }
                 Spacer(modifier = Modifier.height(28.dp))
-                Button(
-                    onClick = onBeginDiscussion,
-                    shape = RoundedCornerShape(24.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(56.dp)
-                ) {
+                if (isGuest) {
                     Text(
-                        text = "1日目の自由議論を始める",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                        text = "親機が1日目の議論を開始するのを待っています…",
+                        style = MaterialTheme.typography.bodyMedium,
+                        textAlign = TextAlign.Center
                     )
+                } else {
+                    Button(
+                        onClick = onBeginDiscussion,
+                        shape = RoundedCornerShape(24.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(56.dp)
+                    ) {
+                        Text(
+                            text = "1日目の自由議論を始める",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                        )
+                    }
                 }
             }
         }
@@ -505,12 +552,16 @@ private fun RoleRevealView(
 }
 
 @Composable
-private fun PlayerStatusStrip(players: List<Player>) {
+private fun PlayerStatusStrip(
+    players: List<Player>,
+    myPlayerId: String
+) {
     LazyRow(
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         items(players, key = { it.id }) { player ->
+            val isMe = player.id == myPlayerId
             Surface(
                 shape = RoundedCornerShape(16.dp),
                 color = if (player.isAlive) {
@@ -529,8 +580,11 @@ private fun PlayerStatusStrip(players: List<Player>) {
                             .size(22.dp)
                             .clip(CircleShape)
                             .background(
-                                if (player.isHuman) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.secondary
+                                when {
+                                    isMe -> MaterialTheme.colorScheme.primary
+                                    player.isHuman -> MaterialTheme.colorScheme.tertiary
+                                    else -> MaterialTheme.colorScheme.secondary
+                                }
                             ),
                         contentAlignment = Alignment.Center
                     ) {
@@ -554,6 +608,7 @@ private fun PlayerStatusStrip(players: List<Player>) {
 @Composable
 private fun GameLogList(
     logs: List<GameLogEntry>,
+    myPlayerId: String,
     modifier: Modifier = Modifier
 ) {
     val listState = rememberLazyListState()
@@ -641,19 +696,19 @@ private fun GameLogList(
                 }
 
                 LogEntryType.SPEECH -> {
-                    val isHuman = entry.speakerId == "human"
+                    val isMine = entry.speakerId == myPlayerId
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = if (isHuman) Arrangement.End else Arrangement.Start
+                        horizontalArrangement = if (isMine) Arrangement.End else Arrangement.Start
                     ) {
                         Surface(
                             shape = RoundedCornerShape(
                                 topStart = 18.dp,
                                 topEnd = 18.dp,
-                                bottomStart = if (isHuman) 18.dp else 4.dp,
-                                bottomEnd = if (isHuman) 4.dp else 18.dp
+                                bottomStart = if (isMine) 18.dp else 4.dp,
+                                bottomEnd = if (isMine) 4.dp else 18.dp
                             ),
-                            color = if (isHuman) {
+                            color = if (isMine) {
                                 MaterialTheme.colorScheme.primaryContainer
                             } else {
                                 MaterialTheme.colorScheme.surfaceContainerHigh
@@ -664,7 +719,7 @@ private fun GameLogList(
                                 Text(
                                     text = entry.speakerName ?: "",
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = if (isHuman) {
+                                    color = if (isMine) {
                                         MaterialTheme.colorScheme.onPrimaryContainer
                                     } else {
                                         MaterialTheme.colorScheme.primary
@@ -851,7 +906,6 @@ private fun GameOverView(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // AI Learning Reflection Box
                 Surface(
                     shape = RoundedCornerShape(18.dp),
                     color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
@@ -891,22 +945,30 @@ private fun GameOverView(
                 }
 
                 Spacer(modifier = Modifier.height(20.dp))
-                Button(
-                    onClick = onPlayAgain,
-                    shape = RoundedCornerShape(24.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp)
-                ) {
-                    Text("同じ設定でもう一度遊ぶ", style = MaterialTheme.typography.titleMedium)
+                if (!uiState.isGuest) {
+                    Button(
+                        onClick = onPlayAgain,
+                        shape = RoundedCornerShape(24.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
+                    ) {
+                        Text("同じ設定でもう一度遊ぶ", style = MaterialTheme.typography.titleMedium)
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                } else {
+                    Text(
+                        text = "親機が次の試合を開始するのを待てます。",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(bottom = 8.dp)
+                    )
                 }
-                Spacer(modifier = Modifier.height(8.dp))
                 OutlinedButton(
                     onClick = onBackToStart,
                     shape = RoundedCornerShape(24.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("スタート画面で設定を変える")
+                    Text(if (uiState.isGuest) "切断してスタート画面へ" else "スタート画面で設定を変える")
                 }
             }
         }

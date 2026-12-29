@@ -1,3 +1,5 @@
 com.yagoto12.werewolf
 string app_name
+string nfc_service_description
 style Theme_WerewolfGameWithAI
+xml apduservice

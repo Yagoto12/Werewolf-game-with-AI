@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">Werewolf Game with AI</string>
+    <string name="nfc_service_description">AI人狼 親機・子機タッチ接続</string>
 </resources>

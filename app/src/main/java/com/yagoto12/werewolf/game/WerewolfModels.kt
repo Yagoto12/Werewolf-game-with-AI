@@ -20,6 +20,12 @@ enum class Role(val displayName: String, val description: String) {
         get() = this == WEREWOLF
 }
 
+enum class MultiplayerMode {
+    SOLO,
+    HOST,
+    GUEST
+}
+
 data class GameConfig(
     val totalPlayers: Int = 5,
     val werewolfCount: Int = 1,
@@ -41,6 +47,7 @@ data class GameConfig(
 
 enum class GamePhase {
     START,
+    ONLINE_OBSERVER,
     ROLE_REVEAL,
     DAY_DISCUSSION,
     DAY_VOTE,
@@ -52,6 +59,7 @@ enum class NightSubPhase {
     NONE,
     HUMAN_SEER,
     HUMAN_WEREWOLF,
+    WAITING_PARTNER,
     AI_PROCESSING
 }
 
@@ -111,6 +119,9 @@ data class GameLogEntry(
 )
 
 object WerewolfRoster {
+    const val HOST_PLAYER_ID = "human"
+    const val GUEST_PLAYER_ID = "guest"
+
     val AI_TEMPLATES = listOf(
         Player(
             id = "ai_1",
@@ -182,32 +193,56 @@ object WerewolfRoster {
 
     fun previewAiNames(
         totalPlayers: Int,
-        customNames: List<String> = DEFAULT_AI_NAMES
+        customNames: List<String> = DEFAULT_AI_NAMES,
+        includeGuest: Boolean = false
     ): List<String> {
-        val aiCount = (totalPlayers.coerceIn(5, 8) - 1).coerceAtMost(AI_TEMPLATES.size)
+        val humanCount = if (includeGuest) 2 else 1
+        val aiCount = (totalPlayers.coerceIn(5, 8) - humanCount).coerceIn(1, AI_TEMPLATES.size)
         return resolveAiNames(customNames).take(aiCount)
     }
 
     fun createPlayers(
         config: GameConfig = GameConfig(),
         customAiNames: List<String> = DEFAULT_AI_NAMES,
-        random: Random = Random.Default
+        random: Random = Random.Default,
+        includeGuest: Boolean = false,
+        hostName: String = "あなた",
+        guestName: String = "ゲスト"
     ): List<Player> {
         val total = config.safeTotalPlayers
-        val aiCount = (total - 1).coerceAtMost(AI_TEMPLATES.size)
+        val humanCount = if (includeGuest) 2 else 1
+        val aiCount = (total - humanCount).coerceIn(1, AI_TEMPLATES.size)
         val resolvedNames = resolveAiNames(customAiNames)
 
-        val human = Player(
-            id = "human",
-            name = "あなた",
+        val resolvedHostName = hostName.trim().take(12).ifEmpty { "親機" }
+        val resolvedGuestName = guestName.trim().take(12).ifEmpty { "子機" }
+
+        val hostPlayer = Player(
+            id = HOST_PLAYER_ID,
+            name = resolvedHostName,
             isHuman = true,
             personality = "プレイヤー",
             avatarColorIndex = 0
         )
+        val humans = if (includeGuest) {
+            listOf(
+                hostPlayer,
+                Player(
+                    id = GUEST_PLAYER_ID,
+                    name = resolvedGuestName,
+                    isHuman = true,
+                    personality = "プレイヤー（子機）",
+                    avatarColorIndex = 2
+                )
+            )
+        } else {
+            listOf(hostPlayer)
+        }
+
         val ais = AI_TEMPLATES.take(aiCount).mapIndexed { index, template ->
             template.copy(name = resolvedNames[index])
         }
-        val basePlayers = listOf(human) + ais
+        val basePlayers = humans + ais
 
         val indices = basePlayers.indices.shuffled(random)
         val werewolfIndices = indices.take(config.safeWerewolfCount).toSet()
@@ -224,7 +259,11 @@ object WerewolfRoster {
     }
 
     fun createPlayersWithRandomWerewolf(random: Random = Random.Default): List<Player> {
-        return createPlayers(GameConfig(totalPlayers = 5, werewolfCount = 1, seerCount = 0), DEFAULT_AI_NAMES, random)
+        return createPlayers(
+            config = GameConfig(totalPlayers = 5, werewolfCount = 1, seerCount = 0),
+            customAiNames = DEFAULT_AI_NAMES,
+            random = random
+        )
     }
 
     fun checkWinner(players: List<Player>): Winner? {
@@ -257,12 +296,6 @@ object WerewolfRoster {
         return candidates.random(random)
     }
 
-    /**
-     * Computes pacing before the next AI speaks:
-     * - Normally waits 1000ms..3000ms so the conversation isn't overwhelming.
-     * - If the AI wants to jump in / interject (mentioned by name, strong claim/question, or spontaneous),
-     *   tightens the gap to 300ms..800ms.
-     */
     fun computeNextSpeechPacing(
         recentText: String?,
         nextSpeaker: Player,
