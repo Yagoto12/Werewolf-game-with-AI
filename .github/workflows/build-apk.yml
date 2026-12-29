@@ -30,9 +30,9 @@ jobs:
       - name: Create Release and Upload APK
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.2.0
-          name: "v1.2.0 - 自由議論・学習AI・配役設定対応"
-          body: "割り込み自由発言＆AI連続発言 / 勝敗後の振り返り学習メモリ / 人数(5〜8人)・占い師(0〜1人)・人狼(1〜2人)設定 (versionCode=3 / 固定署名鍵・上書き更新対応)"
+          tag_name: v1.3.0
+          name: "v1.3.0 - 占いCO/騙り・1〜3秒テンポ・CPU名編集・E4B対応"
+          body: "占い師2日目朝CO＆人狼の稀な占い師騙りの初期学習 / 1〜3秒の発言間隔(ツッコミ時は短縮) / CPU名前カスタマイズ / カジュアル口調 / 12GB以上RAMでGemma 4 E4B選択対応 (versionCode=4 / 上書き更新対応)"
           files: app/build/outputs/apk/debug/app-debug.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

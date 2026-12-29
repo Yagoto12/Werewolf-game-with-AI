@@ -11,6 +11,7 @@ import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.SamplerConfig
 import com.yagoto12.werewolf.llm.GemmaModelConfig
+import com.yagoto12.werewolf.llm.GemmaModelVariant
 import com.yagoto12.werewolf.llm.ModelDownloader
 import com.yagoto12.werewolf.ui.chat.LlmBackendType
 import com.yagoto12.werewolf.ui.chat.ModelStatus
@@ -36,8 +37,12 @@ import kotlin.random.Random
 
 data class WerewolfUiState(
     val modelStatus: ModelStatus = ModelStatus.Checking,
+    val selectedModel: GemmaModelVariant = GemmaModelVariant.E2B,
+    val totalRamBytes: Long = 0L,
+    val isE4BSupported: Boolean = false,
     val selectedBackend: LlmBackendType = LlmBackendType.GPU,
     val config: GameConfig = GameConfig(),
+    val customCpuNames: List<String> = WerewolfRoster.DEFAULT_AI_NAMES,
     val phase: GamePhase = GamePhase.START,
     val nightSubPhase: NightSubPhase = NightSubPhase.NONE,
     val day: Int = 1,
@@ -92,20 +97,44 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
     @Volatile
     private var lastSpeechText: String? = null
 
+    // Secret per-match tactical flags
+    @Volatile
+    private var fakeSeerWolfId: String? = null
+
+    @Volatile
+    private var seerCoPendingToday: Boolean = false
+
     private val pendingHumanReply = AtomicBoolean(false)
     private val interruptForHuman = AtomicBoolean(false)
     private val interruptForPhaseChange = AtomicBoolean(false)
 
-    private val _uiState = MutableStateFlow(
-        WerewolfUiState(learning = learningStore.load())
-    )
-    val uiState: StateFlow<WerewolfUiState> = _uiState.asStateFlow()
+    private val _uiState: MutableStateFlow<WerewolfUiState>
+    val uiState: StateFlow<WerewolfUiState>
 
     init {
+        val totalRam = GemmaModelConfig.getTotalRamBytes(application)
+        val e4bSupported = GemmaModelConfig.supportsE4B(totalRam)
+        val savedModel = learningStore.loadSelectedModel()
+        val initialModel = if (savedModel == GemmaModelVariant.E4B && !e4bSupported) {
+            GemmaModelVariant.E2B
+        } else {
+            savedModel
+        }
+
+        _uiState = MutableStateFlow(
+            WerewolfUiState(
+                selectedModel = initialModel,
+                totalRamBytes = totalRam,
+                isE4BSupported = e4bSupported,
+                customCpuNames = learningStore.loadCpuNames(),
+                learning = learningStore.load()
+            )
+        )
+        uiState = _uiState.asStateFlow()
         checkAndLoadModel()
     }
 
-    // --- Game Config Controls ---
+    // --- Game Config & CPU Name Controls ---
 
     fun updateTotalPlayers(count: Int) {
         val safe = count.coerceIn(5, 8)
@@ -122,6 +151,21 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
         _uiState.update { it.copy(config = it.config.copy(seerCount = safe)) }
     }
 
+    fun updateCpuName(index: Int, newName: String) {
+        val current = _uiState.value.customCpuNames.toMutableList()
+        if (index !in current.indices) return
+        val cleaned = newName.trim().take(12).ifEmpty { WerewolfRoster.DEFAULT_AI_NAMES[index] }
+        current[index] = cleaned
+        val resolved = WerewolfRoster.resolveAiNames(current)
+        learningStore.saveCpuNames(resolved)
+        _uiState.update { it.copy(customCpuNames = resolved) }
+    }
+
+    fun resetCpuNames() {
+        learningStore.saveCpuNames(WerewolfRoster.DEFAULT_AI_NAMES)
+        _uiState.update { it.copy(customCpuNames = WerewolfRoster.DEFAULT_AI_NAMES) }
+    }
+
     fun resetLearning() {
         val cleared = learningStore.clear()
         _uiState.update { it.copy(learning = cleared, latestGameLesson = null) }
@@ -129,22 +173,40 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
 
     // --- Model Management ---
 
+    fun selectModel(variant: GemmaModelVariant) {
+        if (variant == GemmaModelVariant.E4B && !_uiState.value.isE4BSupported) return
+        if (_uiState.value.selectedModel == variant &&
+            (_uiState.value.modelStatus is ModelStatus.Ready || _uiState.value.modelStatus is ModelStatus.Loading)
+        ) {
+            return
+        }
+        cancelDownload()
+        learningStore.saveSelectedModel(variant)
+        _uiState.update { it.copy(selectedModel = variant, errorMessage = null) }
+        checkAndLoadModel()
+    }
+
     fun checkAndLoadModel() {
         val context = getApplication<Application>()
-        if (GemmaModelConfig.isModelAvailable(context)) {
+        val variant = _uiState.value.selectedModel
+        if (GemmaModelConfig.isModelAvailable(context, variant)) {
             loadEngine(
-                modelPath = GemmaModelConfig.getModelFile(context).absolutePath,
+                modelPath = GemmaModelConfig.getModelFile(context, variant).absolutePath,
                 backendType = _uiState.value.selectedBackend,
                 allowCpuFallback = true
             )
         } else {
-            _uiState.update { it.copy(modelStatus = ModelStatus.NotDownloaded, errorMessage = null) }
+            engineScope.launch {
+                engineMutex.withLock { releaseEngineLocked() }
+                _uiState.update { it.copy(modelStatus = ModelStatus.NotDownloaded, errorMessage = null) }
+            }
         }
     }
 
     fun startDownload() {
         if (downloadJob?.isActive == true) return
         val context = getApplication<Application>()
+        val variant = _uiState.value.selectedModel
 
         downloadJob = viewModelScope.launch {
             _uiState.update {
@@ -154,13 +216,13 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                 )
             }
             try {
-                ModelDownloader.downloadModel(context) { downloaded, total ->
+                ModelDownloader.downloadModel(context, variant) { downloaded, total ->
                     _uiState.update {
                         it.copy(modelStatus = ModelStatus.Downloading(downloaded, total))
                     }
                 }
                 loadEngine(
-                    modelPath = GemmaModelConfig.getModelFile(context).absolutePath,
+                    modelPath = GemmaModelConfig.getModelFile(context, variant).absolutePath,
                     backendType = _uiState.value.selectedBackend,
                     allowCpuFallback = true
                 )
@@ -189,9 +251,10 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
         }
         _uiState.update { it.copy(selectedBackend = backendType) }
         val context = getApplication<Application>()
-        if (GemmaModelConfig.isModelAvailable(context)) {
+        val variant = _uiState.value.selectedModel
+        if (GemmaModelConfig.isModelAvailable(context, variant)) {
             loadEngine(
-                modelPath = GemmaModelConfig.getModelFile(context).absolutePath,
+                modelPath = GemmaModelConfig.getModelFile(context, variant).absolutePath,
                 backendType = backendType,
                 allowCpuFallback = false
             )
@@ -286,8 +349,19 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
     fun startNewGame() {
         if (_uiState.value.modelStatus !is ModelStatus.Ready) return
         stopAutoDiscussionLoop()
-        val config = _uiState.value.config
-        val players = WerewolfRoster.createPlayers(config)
+        val state = _uiState.value
+        val config = state.config
+        val players = WerewolfRoster.createPlayers(config, state.customCpuNames)
+
+        // Rarely (~25%) an AI werewolf decides to bluff as a fake Seer starting on Day 2
+        val aiWolves = players.filter { !it.isHuman && it.role == Role.WEREWOLF }
+        fakeSeerWolfId = if (config.safeSeerCount > 0 && aiWolves.isNotEmpty() && Random.nextFloat() < 0.25f) {
+            aiWolves.random(Random).id
+        } else {
+            null
+        }
+        seerCoPendingToday = false
+
         lastSpeakerId = null
         lastSpeechText = null
         pendingHumanReply.set(false)
@@ -339,7 +413,7 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
         val config = state.config
         appendLog(
             type = LogEntryType.SYSTEM,
-            text = "${state.day}日目の昼になりました。（${config.safeTotalPlayers}人村 / ${config.roleSummary()}）\n自由に割り込んで発言できます。AIも順番を待たずにどんどん発言します。"
+            text = "${state.day}日目の昼になったよ！（${config.safeTotalPlayers}人村 / ${config.roleSummary()}）\nいつでも割り込んで発言OK！"
         )
         interruptForPhaseChange.set(false)
         _uiState.update { it.copy(phase = GamePhase.DAY_DISCUSSION, nightSubPhase = NightSubPhase.NONE) }
@@ -379,7 +453,6 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
         pendingHumanReply.set(true)
         interruptForHuman.set(true)
 
-        // Cancel currently generating AI turn so the next AI immediately reacts to the user
         runCatching { activeConversation?.cancelProcess() }
 
         ensureAutoDiscussionLoop()
@@ -390,14 +463,27 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
         autoDiscussionJob = null
     }
 
+    private suspend fun interruptibleDelay(totalMs: Long) {
+        var remaining = totalMs
+        while (remaining > 0L) {
+            if (_uiState.value.phase != GamePhase.DAY_DISCUSSION) return
+            if (pendingHumanReply.get() || interruptForPhaseChange.get()) return
+            val step = minOf(100L, remaining)
+            delay(step)
+            remaining -= step
+        }
+    }
+
     private fun ensureAutoDiscussionLoop() {
         if (autoDiscussionJob?.isActive == true) return
         autoDiscussionJob = viewModelScope.launch {
+            var isFirstTurnOfDay = true
             while (isActive) {
                 val state = _uiState.value
                 if (state.phase != GamePhase.DAY_DISCUSSION) break
 
-                val shouldSpeak = state.isAutoChatEnabled || pendingHumanReply.get()
+                val humanJustSpoke = pendingHumanReply.get()
+                val shouldSpeak = state.isAutoChatEnabled || humanJustSpoke
                 if (!shouldSpeak) {
                     delay(200)
                     continue
@@ -409,27 +495,53 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                     continue
                 }
 
-                // Clear flags before picking next speaker
+                // On Day 2+ morning, prioritize the AI Seer (or rare fake-Seer wolf) to share results first
+                val speaker = if (seerCoPendingToday && state.day >= 2) {
+                    seerCoPendingToday = false
+                    aliveAis.firstOrNull { it.role == Role.SEER }
+                        ?: aliveAis.firstOrNull { it.id == fakeSeerWolfId }
+                        ?: WerewolfRoster.pickNextSpeaker(aliveAis, lastSpeakerId, lastSpeechText)
+                } else {
+                    WerewolfRoster.pickNextSpeaker(
+                        aliveAis = aliveAis,
+                        lastSpeakerId = lastSpeakerId,
+                        recentText = lastSpeechText
+                    )
+                } ?: break
+
+                val pacing = WerewolfRoster.computeNextSpeechPacing(
+                    recentText = lastSpeechText,
+                    nextSpeaker = speaker
+                )
+
+                // Wait 1..3s normally, or shorter (0.3..0.8s) if jumping in with a quick interjection
+                if (!isFirstTurnOfDay && !humanJustSpoke) {
+                    interruptibleDelay(pacing.delayMs)
+                    if (_uiState.value.phase != GamePhase.DAY_DISCUSSION) break
+                    // If human jumped in during the pause, loop around immediately to react to human
+                    if (pendingHumanReply.get()) continue
+                } else if (humanJustSpoke) {
+                    val reactDelay = if (pacing.isQuickInterjection) 350L else Random.nextLong(700L, 1300L)
+                    delay(reactDelay)
+                    if (_uiState.value.phase != GamePhase.DAY_DISCUSSION) break
+                }
+
+                isFirstTurnOfDay = false
                 pendingHumanReply.set(false)
                 interruptForHuman.set(false)
 
-                val speaker = WerewolfRoster.pickNextSpeaker(
-                    aliveAis = aliveAis,
-                    lastSpeakerId = lastSpeakerId,
-                    recentText = lastSpeechText
-                ) ?: break
-
-                executeSingleAiSpeech(speaker)
-
-                // Short pause so conversation flows fast & naturally, unless human interrupted
-                if (!pendingHumanReply.get() && _uiState.value.phase == GamePhase.DAY_DISCUSSION) {
-                    delay(350)
-                }
+                executeSingleAiSpeech(
+                    ai = speaker,
+                    isQuickInterjection = pacing.isQuickInterjection
+                )
             }
         }
     }
 
-    private suspend fun executeSingleAiSpeech(ai: Player) {
+    private suspend fun executeSingleAiSpeech(
+        ai: Player,
+        isQuickInterjection: Boolean
+    ) {
         engineScope.launch {
             engineMutex.withLock {
                 val currentEngine = engine ?: return@withLock
@@ -463,7 +575,7 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                 var wasInterrupted = false
                 try {
                     val systemPrompt = buildAiSystemPrompt(ai, _uiState.value)
-                    val userPrompt = buildDiscussionPrompt(ai, _uiState.value)
+                    val userPrompt = buildDiscussionPrompt(ai, _uiState.value, isQuickInterjection)
                     generated = runSingleTurnStreaming(
                         targetEngine = currentEngine,
                         systemInstruction = systemPrompt,
@@ -492,7 +604,7 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                             s.logs.filterNot { it.id == speechId }
                         } else {
                             val finalText = when {
-                                cleaned.isEmpty() -> "うーん、今はまだ様子を見ようかな。"
+                                cleaned.isEmpty() -> "うーん、まだわかんないな〜。"
                                 interruptedNow -> "$cleaned…"
                                 else -> cleaned
                             }
@@ -529,7 +641,7 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
 
         appendLog(
             type = LogEntryType.SYSTEM,
-            text = "議論終了！追放するプレイヤーに投票してください。"
+            text = "議論終了！追放するプレイヤーに投票してね。"
         )
         _uiState.update {
             it.copy(
@@ -538,7 +650,6 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
             )
         }
 
-        // If human is already eliminated, automatically run AI votes
         if (state.humanPlayer?.isAlive == false) {
             submitVote(humanTargetId = null)
         }
@@ -554,7 +665,7 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                 _uiState.update { it.copy(isAiThinking = true, activeSpeakerName = "投票集計中", errorMessage = null) }
 
                 try {
-                    val votes = mutableMapOf<String, String>() // voterId -> targetId
+                    val votes = mutableMapOf<String, String>()
                     val alivePlayers = state.alivePlayers
 
                     if (humanTargetId != null) {
@@ -637,7 +748,6 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                 _uiState.update { it.copy(nightSubPhase = NightSubPhase.HUMAN_SEER) }
             }
             humanAlive && human.role == Role.WEREWOLF -> {
-                // If an AI Seer is alive, run their inspection secretly before waiting for human werewolf
                 performAiSeerIfAliveLocked(currentEngine)
                 _uiState.update { it.copy(nightSubPhase = NightSubPhase.HUMAN_WEREWOLF) }
             }
@@ -780,6 +890,7 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
         } else {
             lastSpeakerId = null
             lastSpeechText = null
+            seerCoPendingToday = nextDay >= 2 && state.config.safeSeerCount > 0
             interruptForPhaseChange.set(false)
             _uiState.update {
                 it.copy(
@@ -791,7 +902,7 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
             }
             appendLog(
                 type = LogEntryType.SYSTEM,
-                text = "${nextDay}日目の昼になりました。自由に発言できます。"
+                text = "${nextDay}日目の昼になったよ！議論を続けよう。"
             )
             ensureAutoDiscussionLoop()
         }
@@ -884,7 +995,6 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
     ): Player {
         if (candidates.size == 1) return candidates.first()
 
-        // If AI is Seer and knows a living werewolf, prioritize voting them out
         if (actionType == AiActionType.VOTE && ai.role == Role.SEER) {
             val knownWolfIds = state.seerResultsByPlayer[ai.id]
                 .orEmpty()
@@ -899,23 +1009,23 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
         val systemPrompt = buildAiSystemPrompt(ai, state)
         val prompt = when (actionType) {
             AiActionType.ATTACK -> """
-                今は夜です。人狼として今夜襲撃する村人陣営を1人選んでください。
+                今は夜だよ。人狼として今夜襲撃する村人陣営を1人選んで。
                 候補: $candidateNames
-                選んだ相手の名前だけを1行で答えてください。
+                選んだ相手の名前だけを1行で答えて。
             """.trimIndent()
 
             AiActionType.SEER -> """
-                今は夜です。占い師として今夜占いたい相手を1人選んでください。
+                今は夜だよ。占い師として今夜占いたい相手を1人選んで。
                 候補: $candidateNames
                 ${formatRecentLogs(state.logs)}
-                選んだ相手の名前だけを1行で答えてください。
+                選んだ相手の名前だけを1行で答えて。
             """.trimIndent()
 
             AiActionType.VOTE -> """
-                議論が終わりました。追放したいプレイヤーを1人選んで投票してください。
+                議論が終わったよ。追放したいプレイヤーを1人選んで投票して。
                 候補: $candidateNames
                 ${formatRecentLogs(state.logs)}
-                選んだ相手の名前だけを1行で答えてください。
+                選んだ相手の名前だけを1行で答えて。
             """.trimIndent()
         }
 
@@ -944,7 +1054,7 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                 samplerConfig = SamplerConfig(
                     topK = 40,
                     topP = 0.95,
-                    temperature = 0.85
+                    temperature = 0.88
                 )
             )
         )
@@ -969,11 +1079,16 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
             Role.WEREWOLF -> {
                 val fellows = state.players.filter { it.role == Role.WEREWOLF && it.id != ai.id }
                 val fellowInfo = if (fellows.isNotEmpty()) {
-                    "仲間の人狼は「${fellows.joinToString("・") { "${it.name}(${if (it.isAlive) "生存" else "脱落"})" }}」です。仲間はかばいつつ疑いを逸らしてください。"
+                    "仲間の人狼は「${fellows.joinToString("・") { "${it.name}(${if (it.isAlive) "生存" else "脱落"})" }}」だよ。仲間はかばいつつ疑いを逸らしてね。"
                 } else {
                     ""
                 }
-                "あなたの秘密の役職は【人狼】です。絶対にバレないように村人のふりをし、他の誰かを自然に疑ってください。$fellowInfo"
+                val bluffHint = if (ai.id == fakeSeerWolfId && state.day >= 2) {
+                    "【今回の秘密作戦】あなたは2日目以降の朝に「実は自分が占い師だよ！」と嘘をついて（騙り）、他の誰かを人間か人狼だと偽の占い結果を自然に言ってみてね。"
+                } else {
+                    ""
+                }
+                "あなたの秘密の役職は【人狼】だよ。絶対にバレないように村人のふりをして、他の誰かを自然に疑ってね。$fellowInfo $bluffHint".trim()
             }
 
             Role.SEER -> {
@@ -981,13 +1096,18 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                 val resultText = if (results.isNotEmpty()) {
                     "あなたの占い結果: " + results.joinToString(" / ") { it.formatShort() }
                 } else {
-                    "まだ占いは行っていません。"
+                    "まだ占いはしていないよ。"
                 }
-                "あなたの秘密の役職は【占い師】です。$resultText 人狼を見つけたら適切なタイミングで名乗り出て伝えてください。"
+                val day2Hint = if (state.day >= 2 && results.isNotEmpty()) {
+                    "今は${state.day}日目の朝だよ！自分が占い師だと名乗り出て、最新の占い結果をみんなにハッキリ伝えてね。"
+                } else {
+                    ""
+                }
+                "あなたの秘密の役職は【占い師】だよ。$resultText $day2Hint".trim()
             }
 
             Role.VILLAGER -> {
-                "あなたの秘密の役職は【村人】です。他のプレイヤーの発言や態度から人狼を見つけ出してください。"
+                "あなたの秘密の役職は【村人】だよ。みんなの発言や矛盾から人狼を見つけ出そう。"
             }
         }
 
@@ -995,27 +1115,38 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
         val learningBlock = if (learningSection.isNotEmpty()) "\n$learningSection" else ""
 
         return """
-            あなたは${config.safeTotalPlayers}人村の人狼ゲームに参加しているプレイヤー「${ai.name}」です。
+            あなたは${config.safeTotalPlayers}人村の人狼ゲームを友達同士で遊んでいる「${ai.name}」だよ。
             性格: ${ai.personality}
             配役: ${config.roleSummary()}
             生存者: $aliveNames
             $roleHint$learningBlock
-            ルール: 必ず日本語で、1〜2文のテンポよい会話口調で短く発言してください。自分の名前や「」は付けず、セリフだけを出力してください。
+            話し方ルール:
+            ・敬語（〜です、〜ます）は使わず、友達とワイワイ話すようなカジュアルなタメ口（〜だよ、〜じゃん、まじ？、いや待って、など）で話して。
+            ・1〜2文で短くテンポよく発言して。自分の名前や「」は付けず、セリフだけを出力して。
         """.trimIndent()
     }
 
-    private fun buildDiscussionPrompt(ai: Player, state: WerewolfUiState): String {
+    private fun buildDiscussionPrompt(
+        ai: Player,
+        state: WerewolfUiState,
+        isQuickInterjection: Boolean
+    ): String {
         val recent = formatRecentLogs(state.logs, limit = 14)
+        val interjectionHint = if (isQuickInterjection) {
+            "直前の発言にすぐツッコミや反応を入れたくなったタイミング！勢いよくカジュアルに返して。"
+        } else {
+            "直前の流れを踏まえて、自分の意見や質問をカジュアルなタメ口で1〜2文話して。"
+        }
         return """
-            現在は${state.day}日目の昼の自由議論です（順番待ちなし・誰でも自由に発言中）。
+            今は${state.day}日目の昼の自由議論中だよ。
             $recent
-            ${ai.name}として、直前の発言への反応や新しい意見・質問を1〜2文でテンポよく話してください。
+            ${ai.name}として発言して。$interjectionHint
         """.trimIndent()
     }
 
     private fun formatRecentLogs(logs: List<GameLogEntry>, limit: Int = 12): String {
         val recent = logs.filter { it.type != LogEntryType.SEER_RESULT }.takeLast(limit)
-        if (recent.isEmpty()) return "これまでの発言: まだありません。"
+        if (recent.isEmpty()) return "これまでの発言: まだないよ。"
         val lines = recent.joinToString("\n") { entry ->
             if (entry.speakerName != null) {
                 "${entry.speakerName}: ${entry.text}"

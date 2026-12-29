@@ -1,6 +1,7 @@
 package com.yagoto12.werewolf.ui.werewolf
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,13 +27,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.NightlightRound
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -45,9 +49,15 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -62,6 +72,7 @@ import com.yagoto12.werewolf.game.GameConfig
 import com.yagoto12.werewolf.game.WerewolfRoster
 import com.yagoto12.werewolf.game.WerewolfUiState
 import com.yagoto12.werewolf.llm.GemmaModelConfig
+import com.yagoto12.werewolf.llm.GemmaModelVariant
 import com.yagoto12.werewolf.ui.chat.LlmBackendType
 import com.yagoto12.werewolf.ui.chat.ModelStatus
 import kotlin.math.PI
@@ -95,6 +106,9 @@ fun WerewolfStartScreen(
     onUpdateTotalPlayers: (Int) -> Unit,
     onUpdateWerewolfCount: (Int) -> Unit,
     onUpdateSeerCount: (Int) -> Unit,
+    onUpdateCpuName: (Int, String) -> Unit,
+    onResetCpuNames: () -> Unit,
+    onSelectModel: (GemmaModelVariant) -> Unit,
     onResetLearning: () -> Unit,
     onDownloadModel: () -> Unit,
     onCancelDownload: () -> Unit,
@@ -104,6 +118,41 @@ fun WerewolfStartScreen(
 ) {
     val scrollState = rememberScrollState()
     val config = uiState.config
+    var editingCpuIndex by remember { mutableStateOf<Int?>(null) }
+    var editingCpuText by remember { mutableStateOf("") }
+
+    editingCpuIndex?.let { idx ->
+        val defaultName = WerewolfRoster.DEFAULT_AI_NAMES.getOrElse(idx) { "CPU ${idx + 1}" }
+        AlertDialog(
+            onDismissRequest = { editingCpuIndex = null },
+            title = { Text("CPU ${idx + 1} の名前を変更") },
+            text = {
+                OutlinedTextField(
+                    value = editingCpuText,
+                    onValueChange = { editingCpuText = it.take(12) },
+                    singleLine = true,
+                    label = { Text("名前（最大12文字）") },
+                    placeholder = { Text(defaultName) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onUpdateCpuName(idx, editingCpuText)
+                        editingCpuIndex = null
+                    }
+                ) {
+                    Text("決定")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingCpuIndex = null }) {
+                    Text("キャンセル")
+                }
+            }
+        )
+    }
 
     Box(
         modifier = modifier
@@ -158,7 +207,7 @@ fun WerewolfStartScreen(
             Spacer(modifier = Modifier.height(4.dp))
 
             Text(
-                text = "Powered by ${GemmaModelConfig.MODEL_NAME} (On-Device)",
+                text = "Powered by ${uiState.selectedModel.displayName} (On-Device)",
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary
             )
@@ -173,7 +222,7 @@ fun WerewolfStartScreen(
                 RulePillCard(
                     icon = Icons.Rounded.Groups,
                     title = "${config.safeTotalPlayers}人村",
-                    subtitle = "あなた + AI ${config.safeTotalPlayers - 1}人",
+                    subtitle = "あなた + CPU ${config.safeTotalPlayers - 1}人",
                     modifier = Modifier.weight(1f)
                 )
                 RulePillCard(
@@ -196,7 +245,7 @@ fun WerewolfStartScreen(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // AI Cast Preview Card
+            // Editable AI Cast Card
             Card(
                 shape = RoundedCornerShape(28.dp),
                 colors = CardDefaults.cardColors(
@@ -205,21 +254,38 @@ fun WerewolfStartScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(18.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Rounded.AutoAwesome,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "参加する AI プレイヤー（自由発言・割り込みOK）",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
-                        )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoAwesome,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "CPU メンバー（タップで名前変更）",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                            )
+                        }
+                        if (uiState.customCpuNames != WerewolfRoster.DEFAULT_AI_NAMES) {
+                            TextButton(
+                                onClick = onResetCpuNames,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                            ) {
+                                Text("戻す", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
                     }
                     Spacer(modifier = Modifier.height(12.dp))
-                    val aiNames = WerewolfRoster.previewAiNames(config.safeTotalPlayers)
+                    val aiNames = WerewolfRoster.previewAiNames(
+                        totalPlayers = config.safeTotalPlayers,
+                        customNames = uiState.customCpuNames
+                    )
                     val badgeColors = listOf(
                         MaterialTheme.colorScheme.primaryContainer,
                         MaterialTheme.colorScheme.secondaryContainer,
@@ -228,31 +294,52 @@ fun WerewolfStartScreen(
                     )
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         aiNames.forEachIndexed { idx, name ->
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(42.dp)
-                                        .clip(CircleShape)
-                                        .background(badgeColors[idx % badgeColors.size]),
-                                    contentAlignment = Alignment.Center
+                            Surface(
+                                shape = RoundedCornerShape(18.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .clickable {
+                                        editingCpuIndex = idx
+                                        editingCpuText = name
+                                    }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .clip(CircleShape)
+                                            .background(badgeColors[idx % badgeColors.size]),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = name.take(1),
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontWeight = FontWeight.Bold
+                                            ),
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = name.take(1),
-                                        style = MaterialTheme.typography.titleMedium.copy(
-                                            fontWeight = FontWeight.Bold
-                                        ),
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        text = name,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Icon(
+                                        imageVector = Icons.Rounded.Edit,
+                                        contentDescription = "名前変更",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(14.dp)
                                     )
                                 }
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = name,
-                                    style = MaterialTheme.typography.labelSmall
-                                )
                             }
                         }
                     }
@@ -269,10 +356,14 @@ fun WerewolfStartScreen(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Model Status & Backend Card
+            // Model Status, 12GB+ E4B Selector & Backend Card
             ModelStatusCard(
                 modelStatus = uiState.modelStatus,
+                selectedModel = uiState.selectedModel,
+                totalRamBytes = uiState.totalRamBytes,
+                isE4BSupported = uiState.isE4BSupported,
                 selectedBackend = uiState.selectedBackend,
+                onSelectModel = onSelectModel,
                 onDownloadModel = onDownloadModel,
                 onCancelDownload = onCancelDownload,
                 onRecheckModel = onRecheckModel,
@@ -456,7 +547,7 @@ private fun AiLearningCard(
 
             if (learning.totalGames == 0) {
                 Text(
-                    text = "勝敗が決まるたびにプレイを振り返り、次の試合に教訓を活かします。",
+                    text = "初期知識：占い師の2日目朝CO・人狼の稀な占い師騙りを習得済み。対戦を重ねるとさらに学習します。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f)
                 )
@@ -520,7 +611,11 @@ private fun RulePillCard(
 @Composable
 private fun ModelStatusCard(
     modelStatus: ModelStatus,
+    selectedModel: GemmaModelVariant,
+    totalRamBytes: Long,
+    isE4BSupported: Boolean,
     selectedBackend: LlmBackendType,
+    onSelectModel: (GemmaModelVariant) -> Unit,
     onDownloadModel: () -> Unit,
     onCancelDownload: () -> Unit,
     onRecheckModel: () -> Unit,
@@ -534,23 +629,64 @@ private fun ModelStatusCard(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(18.dp)) {
+            // Model Variant Selector (E4B unlocked on 12GB+ RAM devices)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Rounded.Memory,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "AI モデル",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                    )
+                }
+                Text(
+                    text = "RAM: ${GemmaModelConfig.formatRamGb(totalRamBytes)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            if (isE4BSupported) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GemmaModelVariant.entries.forEach { variant ->
+                        FilterChip(
+                            selected = selectedModel == variant,
+                            onClick = { onSelectModel(variant) },
+                            label = { Text(variant.shortName) }
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
             when (modelStatus) {
                 ModelStatus.Checking -> {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 3.dp)
                         Spacer(modifier = Modifier.width(12.dp))
-                        Text("Gemma 4 E2B モデルを確認中...", style = MaterialTheme.typography.bodyMedium)
+                        Text("${selectedModel.displayName} を確認中...", style = MaterialTheme.typography.bodyMedium)
                     }
                 }
 
                 ModelStatus.NotDownloaded -> {
                     Text(
-                        text = "${GemmaModelConfig.MODEL_NAME} が未ダウンロードです",
+                        text = "${selectedModel.displayName} が未ダウンロードです",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "端末内で AI を動かすため、モデル（約 2.58 GB）をダウンロードしてください。",
+                        text = "端末内で AI を動かすため、モデル（${selectedModel.approxSizeLabel}）をダウンロードしてください。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -565,7 +701,7 @@ private fun ModelStatusCard(
                         ) {
                             Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("ダウンロード")
+                            Text("ダウンロード (${selectedModel.approxSizeLabel})")
                         }
                         OutlinedButton(onClick = onRecheckModel) {
                             Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -581,7 +717,7 @@ private fun ModelStatusCard(
                     } else null
 
                     Text(
-                        text = "モデルをダウンロード中...",
+                        text = "${selectedModel.displayName} をダウンロード中...",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                     )
                     Spacer(modifier = Modifier.height(10.dp))
@@ -612,7 +748,7 @@ private fun ModelStatusCard(
                         Spacer(modifier = Modifier.width(12.dp))
                         Column {
                             Text(
-                                text = "Gemma 4 E2B を読み込み中 (${modelStatus.backend.label})...",
+                                text = "${selectedModel.displayName} を読み込み中 (${modelStatus.backend.label})...",
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                             )
                             Text(
@@ -632,7 +768,7 @@ private fun ModelStatusCard(
                     ) {
                         Column {
                             Text(
-                                text = "AI エンジン準備完了",
+                                text = "${selectedModel.displayName} 準備完了",
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.primary
                             )

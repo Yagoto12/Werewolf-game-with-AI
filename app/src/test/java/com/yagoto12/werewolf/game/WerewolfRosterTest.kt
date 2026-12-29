@@ -1,6 +1,8 @@
 package com.yagoto12.werewolf.game
 
+import com.yagoto12.werewolf.llm.GemmaModelConfig
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -26,7 +28,7 @@ class WerewolfRosterTest {
             for (wolves in 1..2) {
                 for (seers in 0..1) {
                     val config = GameConfig(totalPlayers = total, werewolfCount = wolves, seerCount = seers)
-                    val players = WerewolfRoster.createPlayers(config, Random(total * 10 + wolves * 3 + seers))
+                    val players = WerewolfRoster.createPlayers(config, WerewolfRoster.DEFAULT_AI_NAMES, Random(total * 10 + wolves * 3 + seers))
                     assertEquals(total, players.size)
                     assertEquals(1, players.count { it.isHuman })
                     assertEquals(total - 1, players.count { !it.isHuman })
@@ -36,6 +38,18 @@ class WerewolfRosterTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun customCpuNamesAreAppliedAndBlankFallsBackToDefault() {
+        val custom = listOf("たろう", "", "はなこ", "けんじ")
+        val players = WerewolfRoster.createPlayers(
+            config = GameConfig(totalPlayers = 5, werewolfCount = 1, seerCount = 1),
+            customAiNames = custom,
+            random = Random(9)
+        )
+        val aiNames = players.filter { !it.isHuman }.map { it.name }
+        assertEquals(listOf("たろう", "ボブ", "はなこ", "けんじ"), aiNames)
     }
 
     @Test
@@ -50,7 +64,7 @@ class WerewolfRosterTest {
     @Test
     fun checkWinnerCountsSeerAsVillageTeam() {
         val config = GameConfig(totalPlayers = 5, werewolfCount = 1, seerCount = 1)
-        val players = WerewolfRoster.createPlayers(config, Random(7))
+        val players = WerewolfRoster.createPlayers(config, WerewolfRoster.DEFAULT_AI_NAMES, Random(7))
         assertNull(WerewolfRoster.checkWinner(players))
 
         val werewolfDead = players.map {
@@ -58,14 +72,12 @@ class WerewolfRosterTest {
         }
         assertEquals(Winner.VILLAGERS, WerewolfRoster.checkWinner(werewolfDead))
 
-        // 1 werewolf + 1 seer left -> werewolf wins (1 vs 1)
         val seer = players.first { it.role == Role.SEER }
         val onlyWolfAndSeer = players.map { p ->
             if (p.role == Role.VILLAGER) p.copy(isAlive = false) else p
         }
         assertEquals(Winner.WEREWOLF, WerewolfRoster.checkWinner(onlyWolfAndSeer))
 
-        // 1 werewolf + 1 seer + 1 villager left -> game continues (1 vs 2)
         val firstVillager = players.first { it.role == Role.VILLAGER }
         val threeAlive = players.map { p ->
             if (p.role == Role.VILLAGER && p.id != firstVillager.id && p.id != seer.id) p.copy(isAlive = false) else p
@@ -84,7 +96,6 @@ class WerewolfRosterTest {
         )
         assertNotEquals("ai_1", next?.id)
 
-        // With high probability, explicitly mentioned AI is chosen
         val mentionedPickCount = (0 until 40).count { seed ->
             WerewolfRoster.pickNextSpeaker(
                 aliveAis = ais,
@@ -97,7 +108,34 @@ class WerewolfRosterTest {
     }
 
     @Test
-    fun learningLogicRecordsStatsAndCapsLessons() {
+    fun speechPacingUses1To3SecondsNormallyAndTighterGapForInterjections() {
+        val ai = WerewolfRoster.AI_TEMPLATES.first()
+        var normalCount = 0
+        var quickCount = 0
+        for (seed in 0 until 100) {
+            val pacing = WerewolfRoster.computeNextSpeechPacing(
+                recentText = "みんな怪しいところある？アリスどう思う？",
+                nextSpeaker = ai,
+                random = Random(seed)
+            )
+            if (pacing.isQuickInterjection) {
+                assertTrue("Quick delay out of range: ${pacing.delayMs}", pacing.delayMs in 300L..800L)
+                quickCount++
+            } else {
+                assertTrue("Normal delay out of range: ${pacing.delayMs}", pacing.delayMs in 1000L..3000L)
+                normalCount++
+            }
+        }
+        assertTrue("Expected both normal and quick pacing samples", normalCount > 0 && quickCount > 0)
+    }
+
+    @Test
+    fun learningLogicIncludesInitialSeerAndBluffTacticsEvenAtZeroGames() {
+        val initialPrompt = AiLearningSnapshot().buildPromptSection()
+        assertTrue(initialPrompt.contains("2日目の朝"))
+        assertTrue(initialPrompt.contains("占い師"))
+        assertTrue(initialPrompt.contains("嘘"))
+
         var snapshot = AiLearningSnapshot()
         for (i in 1..8) {
             val winner = if (i % 2 == 0) Winner.VILLAGERS else Winner.WEREWOLF
@@ -109,5 +147,12 @@ class WerewolfRosterTest {
         assertEquals(AiLearningLogic.MAX_LESSONS, snapshot.lessons.size)
         assertEquals("教訓 8", snapshot.lessons.first())
         assertTrue(snapshot.buildPromptSection().contains("累計8戦"))
+    }
+
+    @Test
+    fun ramDetectionUnlocksE4BAt12GbClassOnly() {
+        assertFalse(GemmaModelConfig.supportsE4B(8_000_000_000L))
+        assertTrue(GemmaModelConfig.supportsE4B(11_500_000_000L))
+        assertTrue(GemmaModelConfig.supportsE4B(16_000_000_000L))
     }
 }

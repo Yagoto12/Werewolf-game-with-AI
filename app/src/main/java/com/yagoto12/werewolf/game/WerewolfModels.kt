@@ -9,7 +9,7 @@ enum class Role(val displayName: String, val description: String) {
     ),
     SEER(
         displayName = "占い師",
-        description = "夜に1人を占い、その人が人狼かどうかを知ることができます。村人陣営の勝利に貢献しましょう。"
+        description = "夜に1人を占い、その人が人狼かどうかを知ることができます。2日目の朝に結果を共有すると効果的です。"
     ),
     VILLAGER(
         displayName = "村人",
@@ -88,6 +88,11 @@ data class SeerResult(
     }
 }
 
+data class SpeechPacing(
+    val delayMs: Long,
+    val isQuickInterjection: Boolean
+)
+
 enum class LogEntryType {
     SYSTEM,
     SPEECH,
@@ -111,64 +116,87 @@ object WerewolfRoster {
             id = "ai_1",
             name = "アリス",
             isHuman = false,
-            personality = "冷静で論理的。発言の矛盾を鋭く指摘するタイプ。",
+            personality = "クールだけどフレンドリー。発言の矛盾にすぐ気づいて軽くツッコむタイプ。",
             avatarColorIndex = 1
         ),
         Player(
             id = "ai_2",
             name = "ボブ",
             isHuman = false,
-            personality = "明るく直感派。思ったことをストレートに話すタイプ。",
+            personality = "ノリが良くて直感派。思ったことをそのままタメ口でバンバン言うタイプ。",
             avatarColorIndex = 2
         ),
         Player(
             id = "ai_3",
             name = "チャーリー",
             isHuman = false,
-            personality = "慎重で観察力が高い。周囲の反応や投票先をよく見ているタイプ。",
+            personality = "ちょっと慎重で観察好き。みんなの反応や投票先をゆるく見て推理するタイプ。",
             avatarColorIndex = 3
         ),
         Player(
             id = "ai_4",
             name = "デイジー",
             isHuman = false,
-            personality = "丁寧で協調的だが、怪しい相手にはしっかり質問するタイプ。",
+            personality = "明るくて話しやすいけど、怪しいと思った相手にはズバッと質問するタイプ。",
             avatarColorIndex = 4
         ),
         Player(
             id = "ai_5",
             name = "エレン",
             isHuman = false,
-            personality = "大胆で行動派。積極的に議論を引っ張って場を動かすタイプ。",
+            personality = "元気で行動派。どんどん話題を振って議論を盛り上げるタイプ。",
             avatarColorIndex = 5
         ),
         Player(
             id = "ai_6",
             name = "フランク",
             isHuman = false,
-            personality = "疑い深く質問が多い。誰かが黙っていたり話をそらすとすぐ追及するタイプ。",
+            personality = "ツッコミ気質で疑り深い。話をそらされるとすぐ「ちょっと待って！」と追及するタイプ。",
             avatarColorIndex = 6
         ),
         Player(
             id = "ai_7",
             name = "グレース",
             isHuman = false,
-            personality = "穏やかだが芯が強い。全体の流れを整理して冷静にまとめるタイプ。",
+            personality = "落ち着いてるけど気さく。みんなの意見をまとめて流れを整理してくれるタイプ。",
             avatarColorIndex = 7
         )
     )
 
-    fun previewAiNames(totalPlayers: Int): List<String> {
+    val DEFAULT_AI_NAMES: List<String> = AI_TEMPLATES.map { it.name }
+
+    private val INTERJECTION_KEYWORDS = listOf(
+        "占い師", "占った", "人狼", "怪しい", "嘘", "うそ", "違う", "いや",
+        "まじ", "マジ", "黒", "白", "CO", "？", "?"
+    )
+
+    fun resolveAiNames(customNames: List<String>): List<String> {
+        return DEFAULT_AI_NAMES.mapIndexed { index, defaultName ->
+            customNames.getOrNull(index)
+                ?.trim()
+                ?.take(12)
+                ?.takeIf { it.isNotEmpty() }
+                ?: defaultName
+        }
+    }
+
+    fun previewAiNames(
+        totalPlayers: Int,
+        customNames: List<String> = DEFAULT_AI_NAMES
+    ): List<String> {
         val aiCount = (totalPlayers.coerceIn(5, 8) - 1).coerceAtMost(AI_TEMPLATES.size)
-        return AI_TEMPLATES.take(aiCount).map { it.name }
+        return resolveAiNames(customNames).take(aiCount)
     }
 
     fun createPlayers(
         config: GameConfig = GameConfig(),
+        customAiNames: List<String> = DEFAULT_AI_NAMES,
         random: Random = Random.Default
     ): List<Player> {
         val total = config.safeTotalPlayers
         val aiCount = (total - 1).coerceAtMost(AI_TEMPLATES.size)
+        val resolvedNames = resolveAiNames(customAiNames)
+
         val human = Player(
             id = "human",
             name = "あなた",
@@ -176,7 +204,10 @@ object WerewolfRoster {
             personality = "プレイヤー",
             avatarColorIndex = 0
         )
-        val basePlayers = listOf(human) + AI_TEMPLATES.take(aiCount)
+        val ais = AI_TEMPLATES.take(aiCount).mapIndexed { index, template ->
+            template.copy(name = resolvedNames[index])
+        }
+        val basePlayers = listOf(human) + ais
 
         val indices = basePlayers.indices.shuffled(random)
         val werewolfIndices = indices.take(config.safeWerewolfCount).toSet()
@@ -193,7 +224,7 @@ object WerewolfRoster {
     }
 
     fun createPlayersWithRandomWerewolf(random: Random = Random.Default): List<Player> {
-        return createPlayers(GameConfig(totalPlayers = 5, werewolfCount = 1, seerCount = 0), random)
+        return createPlayers(GameConfig(totalPlayers = 5, werewolfCount = 1, seerCount = 0), DEFAULT_AI_NAMES, random)
     }
 
     fun checkWinner(players: List<Player>): Winner? {
@@ -217,7 +248,6 @@ object WerewolfRoster {
 
         val candidates = aliveAis.filter { it.id != lastSpeakerId }.ifEmpty { aliveAis }
 
-        // Prioritize AI explicitly mentioned in the most recent message (e.g., human asks "アリスどう思う？")
         if (!recentText.isNullOrBlank()) {
             val mentioned = candidates.filter { recentText.contains(it.name) }
             if (mentioned.isNotEmpty() && random.nextFloat() < 0.85f) {
@@ -225,5 +255,38 @@ object WerewolfRoster {
             }
         }
         return candidates.random(random)
+    }
+
+    /**
+     * Computes pacing before the next AI speaks:
+     * - Normally waits 1000ms..3000ms so the conversation isn't overwhelming.
+     * - If the AI wants to jump in / interject (mentioned by name, strong claim/question, or spontaneous),
+     *   tightens the gap to 300ms..800ms.
+     */
+    fun computeNextSpeechPacing(
+        recentText: String?,
+        nextSpeaker: Player,
+        random: Random = Random.Default
+    ): SpeechPacing {
+        val text = recentText.orEmpty()
+        val isMentioned = text.isNotBlank() && text.contains(nextSpeaker.name)
+        val hasTrigger = text.isNotBlank() && INTERJECTION_KEYWORDS.any { text.contains(it) }
+        val wantsQuickInterjection = when {
+            isMentioned -> random.nextFloat() < 0.80f
+            hasTrigger -> random.nextFloat() < 0.45f
+            else -> random.nextFloat() < 0.15f
+        }
+
+        return if (wantsQuickInterjection) {
+            SpeechPacing(
+                delayMs = random.nextLong(300L, 801L),
+                isQuickInterjection = true
+            )
+        } else {
+            SpeechPacing(
+                delayMs = random.nextLong(1000L, 3001L),
+                isQuickInterjection = false
+            )
+        }
     }
 }

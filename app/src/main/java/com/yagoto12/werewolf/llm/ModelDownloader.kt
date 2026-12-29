@@ -15,12 +15,13 @@ object ModelDownloader {
 
     suspend fun downloadModel(
         context: Context,
+        variant: GemmaModelVariant = GemmaModelVariant.E2B,
         onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit
     ) = withContext(Dispatchers.IO) {
-        val targetFile = GemmaModelConfig.getModelFile(context)
-        val tempFile = GemmaModelConfig.getTempFile(context)
+        val targetFile = GemmaModelConfig.getModelFile(context, variant)
+        val tempFile = GemmaModelConfig.getTempFile(context, variant)
 
-        var currentUrl = GemmaModelConfig.DOWNLOAD_URL
+        var currentUrl = variant.downloadUrl
         var connection: HttpURLConnection? = null
         var redirects = 0
 
