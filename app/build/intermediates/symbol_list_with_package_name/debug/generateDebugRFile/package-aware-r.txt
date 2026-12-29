@@ -1,0 +1,3 @@
+com.yagoto12.werewolf
+string app_name
+style Theme_WerewolfGameWithAI
