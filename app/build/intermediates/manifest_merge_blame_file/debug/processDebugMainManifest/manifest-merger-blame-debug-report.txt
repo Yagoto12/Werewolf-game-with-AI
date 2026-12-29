@@ -1,8 +1,8 @@
 1<?xml version="1.0" encoding="utf-8"?>
 2<manifest xmlns:android="http://schemas.android.com/apk/res/android"
 3    package="com.yagoto12.werewolf"
-4    android:versionCode="1"
-5    android:versionName="1.0" >
+4    android:versionCode="2"
+5    android:versionName="1.1.0" >
 6
 7    <uses-sdk
 7-->INJECTED
@@ -17,29 +17,29 @@
 12
 13    <!-- Android NPU Manager -->
 14    <uses-feature
-14-->[com.google.ai.edge.litert:litert-api:2.5.0] /home/antigravity/.gradle/caches/9.6.0/transforms/f8ba6961d64ae05607ea48444151c42c/transformed/litert-api-2.5.0/AndroidManifest.xml:22:5-81
+14-->[com.google.ai.edge.litert:litert-api:2.5.0] /home/antigravity/.gradle/caches/9.6.0/transforms/64804d69d102920bebb84aad9084aba5/transformed/litert-api-2.5.0/AndroidManifest.xml:22:5-81
 15        android:name="android.hardware.npu"
-15-->[com.google.ai.edge.litert:litert-api:2.5.0] /home/antigravity/.gradle/caches/9.6.0/transforms/f8ba6961d64ae05607ea48444151c42c/transformed/litert-api-2.5.0/AndroidManifest.xml:22:19-54
+15-->[com.google.ai.edge.litert:litert-api:2.5.0] /home/antigravity/.gradle/caches/9.6.0/transforms/64804d69d102920bebb84aad9084aba5/transformed/litert-api-2.5.0/AndroidManifest.xml:22:19-54
 16        android:required="false" />
-16-->[com.google.ai.edge.litert:litert-api:2.5.0] /home/antigravity/.gradle/caches/9.6.0/transforms/f8ba6961d64ae05607ea48444151c42c/transformed/litert-api-2.5.0/AndroidManifest.xml:22:55-79
+16-->[com.google.ai.edge.litert:litert-api:2.5.0] /home/antigravity/.gradle/caches/9.6.0/transforms/64804d69d102920bebb84aad9084aba5/transformed/litert-api-2.5.0/AndroidManifest.xml:22:55-79
 17
 18    <permission
-18-->[androidx.core:core:1.15.0] /home/antigravity/.gradle/caches/9.6.0/transforms/55d9210cef10210dda3649adf8000719/transformed/core-1.15.0/AndroidManifest.xml:22:5-24:47
+18-->[androidx.core:core:1.15.0] /home/antigravity/.gradle/caches/9.6.0/transforms/e404574fba47a76f1659e56ad1cbf71b/transformed/core-1.15.0/AndroidManifest.xml:22:5-24:47
 19        android:name="com.yagoto12.werewolf.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
-19-->[androidx.core:core:1.15.0] /home/antigravity/.gradle/caches/9.6.0/transforms/55d9210cef10210dda3649adf8000719/transformed/core-1.15.0/AndroidManifest.xml:23:9-81
+19-->[androidx.core:core:1.15.0] /home/antigravity/.gradle/caches/9.6.0/transforms/e404574fba47a76f1659e56ad1cbf71b/transformed/core-1.15.0/AndroidManifest.xml:23:9-81
 20        android:protectionLevel="signature" />
-20-->[androidx.core:core:1.15.0] /home/antigravity/.gradle/caches/9.6.0/transforms/55d9210cef10210dda3649adf8000719/transformed/core-1.15.0/AndroidManifest.xml:24:9-44
+20-->[androidx.core:core:1.15.0] /home/antigravity/.gradle/caches/9.6.0/transforms/e404574fba47a76f1659e56ad1cbf71b/transformed/core-1.15.0/AndroidManifest.xml:24:9-44
 21
 22    <uses-permission android:name="com.yagoto12.werewolf.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" />
-22-->[androidx.core:core:1.15.0] /home/antigravity/.gradle/caches/9.6.0/transforms/55d9210cef10210dda3649adf8000719/transformed/core-1.15.0/AndroidManifest.xml:26:5-97
-22-->[androidx.core:core:1.15.0] /home/antigravity/.gradle/caches/9.6.0/transforms/55d9210cef10210dda3649adf8000719/transformed/core-1.15.0/AndroidManifest.xml:26:22-94
+22-->[androidx.core:core:1.15.0] /home/antigravity/.gradle/caches/9.6.0/transforms/e404574fba47a76f1659e56ad1cbf71b/transformed/core-1.15.0/AndroidManifest.xml:26:5-97
+22-->[androidx.core:core:1.15.0] /home/antigravity/.gradle/caches/9.6.0/transforms/e404574fba47a76f1659e56ad1cbf71b/transformed/core-1.15.0/AndroidManifest.xml:26:22-94
 23
 24    <application
 24-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:6:5-30:19
 25        android:allowBackup="true"
 25-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:7:9-35
 26        android:appComponentFactory="androidx.core.app.CoreComponentFactory"
-26-->[androidx.core:core:1.15.0] /home/antigravity/.gradle/caches/9.6.0/transforms/55d9210cef10210dda3649adf8000719/transformed/core-1.15.0/AndroidManifest.xml:28:18-86
+26-->[androidx.core:core:1.15.0] /home/antigravity/.gradle/caches/9.6.0/transforms/e404574fba47a76f1659e56ad1cbf71b/transformed/core-1.15.0/AndroidManifest.xml:28:18-86
 27        android:debuggable="true"
 28        android:extractNativeLibs="false"
 28-->INJECTED
@@ -277,84 +277,84 @@
 148-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:14:13-37
 149
 150        <activity
-150-->[androidx.compose.ui:ui-test-manifest:1.9.0] /home/antigravity/.gradle/caches/9.6.0/transforms/ae2082f4f08bd44493061d2c2f72693e/transformed/ui-test-manifest-1.9.0/AndroidManifest.xml:23:9-26:79
+150-->[androidx.compose.ui:ui-test-manifest:1.9.0] /home/antigravity/.gradle/caches/9.6.0/transforms/3b59c219f647eebf2922720d42f81635/transformed/ui-test-manifest-1.9.0/AndroidManifest.xml:23:9-26:79
 151            android:name="androidx.activity.ComponentActivity"
-151-->[androidx.compose.ui:ui-test-manifest:1.9.0] /home/antigravity/.gradle/caches/9.6.0/transforms/ae2082f4f08bd44493061d2c2f72693e/transformed/ui-test-manifest-1.9.0/AndroidManifest.xml:24:13-63
+151-->[androidx.compose.ui:ui-test-manifest:1.9.0] /home/antigravity/.gradle/caches/9.6.0/transforms/3b59c219f647eebf2922720d42f81635/transformed/ui-test-manifest-1.9.0/AndroidManifest.xml:24:13-63
 152            android:exported="true"
-152-->[androidx.compose.ui:ui-test-manifest:1.9.0] /home/antigravity/.gradle/caches/9.6.0/transforms/ae2082f4f08bd44493061d2c2f72693e/transformed/ui-test-manifest-1.9.0/AndroidManifest.xml:25:13-36
+152-->[androidx.compose.ui:ui-test-manifest:1.9.0] /home/antigravity/.gradle/caches/9.6.0/transforms/3b59c219f647eebf2922720d42f81635/transformed/ui-test-manifest-1.9.0/AndroidManifest.xml:25:13-36
 153            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
-153-->[androidx.compose.ui:ui-test-manifest:1.9.0] /home/antigravity/.gradle/caches/9.6.0/transforms/ae2082f4f08bd44493061d2c2f72693e/transformed/ui-test-manifest-1.9.0/AndroidManifest.xml:26:13-76
+153-->[androidx.compose.ui:ui-test-manifest:1.9.0] /home/antigravity/.gradle/caches/9.6.0/transforms/3b59c219f647eebf2922720d42f81635/transformed/ui-test-manifest-1.9.0/AndroidManifest.xml:26:13-76
 154
 155        <provider
-155-->[androidx.emoji2:emoji2:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/075f2b97664eb53ee16cbac4bee48a09/transformed/emoji2-1.4.0/AndroidManifest.xml:24:9-32:20
+155-->[androidx.emoji2:emoji2:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/951714adbf267cb2b0770d233f16b683/transformed/emoji2-1.4.0/AndroidManifest.xml:24:9-32:20
 156            android:name="androidx.startup.InitializationProvider"
-156-->[androidx.emoji2:emoji2:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/075f2b97664eb53ee16cbac4bee48a09/transformed/emoji2-1.4.0/AndroidManifest.xml:25:13-67
+156-->[androidx.emoji2:emoji2:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/951714adbf267cb2b0770d233f16b683/transformed/emoji2-1.4.0/AndroidManifest.xml:25:13-67
 157            android:authorities="com.yagoto12.werewolf.androidx-startup"
-157-->[androidx.emoji2:emoji2:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/075f2b97664eb53ee16cbac4bee48a09/transformed/emoji2-1.4.0/AndroidManifest.xml:26:13-68
+157-->[androidx.emoji2:emoji2:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/951714adbf267cb2b0770d233f16b683/transformed/emoji2-1.4.0/AndroidManifest.xml:26:13-68
 158            android:exported="false" >
-158-->[androidx.emoji2:emoji2:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/075f2b97664eb53ee16cbac4bee48a09/transformed/emoji2-1.4.0/AndroidManifest.xml:27:13-37
+158-->[androidx.emoji2:emoji2:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/951714adbf267cb2b0770d233f16b683/transformed/emoji2-1.4.0/AndroidManifest.xml:27:13-37
 159            <meta-data
-159-->[androidx.emoji2:emoji2:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/075f2b97664eb53ee16cbac4bee48a09/transformed/emoji2-1.4.0/AndroidManifest.xml:29:13-31:52
+159-->[androidx.emoji2:emoji2:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/951714adbf267cb2b0770d233f16b683/transformed/emoji2-1.4.0/AndroidManifest.xml:29:13-31:52
 160                android:name="androidx.emoji2.text.EmojiCompatInitializer"
-160-->[androidx.emoji2:emoji2:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/075f2b97664eb53ee16cbac4bee48a09/transformed/emoji2-1.4.0/AndroidManifest.xml:30:17-75
+160-->[androidx.emoji2:emoji2:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/951714adbf267cb2b0770d233f16b683/transformed/emoji2-1.4.0/AndroidManifest.xml:30:17-75
 161                android:value="androidx.startup" />
-161-->[androidx.emoji2:emoji2:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/075f2b97664eb53ee16cbac4bee48a09/transformed/emoji2-1.4.0/AndroidManifest.xml:31:17-49
+161-->[androidx.emoji2:emoji2:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/951714adbf267cb2b0770d233f16b683/transformed/emoji2-1.4.0/AndroidManifest.xml:31:17-49
 162            <meta-data
-162-->[androidx.lifecycle:lifecycle-process:2.10.0] /home/antigravity/.gradle/caches/9.6.0/transforms/b7909d05b7d016b03b8b00d13ccdaec1/transformed/lifecycle-process-2.10.0/AndroidManifest.xml:29:13-31:52
+162-->[androidx.lifecycle:lifecycle-process:2.10.0] /home/antigravity/.gradle/caches/9.6.0/transforms/13b6d3dc9e41155573bdd38df8f7a289/transformed/lifecycle-process-2.10.0/AndroidManifest.xml:29:13-31:52
 163                android:name="androidx.lifecycle.ProcessLifecycleInitializer"
-163-->[androidx.lifecycle:lifecycle-process:2.10.0] /home/antigravity/.gradle/caches/9.6.0/transforms/b7909d05b7d016b03b8b00d13ccdaec1/transformed/lifecycle-process-2.10.0/AndroidManifest.xml:30:17-78
+163-->[androidx.lifecycle:lifecycle-process:2.10.0] /home/antigravity/.gradle/caches/9.6.0/transforms/13b6d3dc9e41155573bdd38df8f7a289/transformed/lifecycle-process-2.10.0/AndroidManifest.xml:30:17-78
 164                android:value="androidx.startup" />
-164-->[androidx.lifecycle:lifecycle-process:2.10.0] /home/antigravity/.gradle/caches/9.6.0/transforms/b7909d05b7d016b03b8b00d13ccdaec1/transformed/lifecycle-process-2.10.0/AndroidManifest.xml:31:17-49
+164-->[androidx.lifecycle:lifecycle-process:2.10.0] /home/antigravity/.gradle/caches/9.6.0/transforms/13b6d3dc9e41155573bdd38df8f7a289/transformed/lifecycle-process-2.10.0/AndroidManifest.xml:31:17-49
 165            <meta-data
-165-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/5fb0852a67b24709892c1b3422286df5/transformed/profileinstaller-1.4.0/AndroidManifest.xml:29:13-31:52
+165-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:29:13-31:52
 166                android:name="androidx.profileinstaller.ProfileInstallerInitializer"
-166-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/5fb0852a67b24709892c1b3422286df5/transformed/profileinstaller-1.4.0/AndroidManifest.xml:30:17-85
+166-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:30:17-85
 167                android:value="androidx.startup" />
-167-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/5fb0852a67b24709892c1b3422286df5/transformed/profileinstaller-1.4.0/AndroidManifest.xml:31:17-49
+167-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:31:17-49
 168        </provider>
 169
 170        <activity
-170-->[androidx.compose.ui:ui-tooling-android:1.9.0] /home/antigravity/.gradle/caches/9.6.0/transforms/d4426f3cb111099a68af3be9f6c49e6c/transformed/ui-tooling/AndroidManifest.xml:23:9-25:39
+170-->[androidx.compose.ui:ui-tooling-android:1.9.0] /home/antigravity/.gradle/caches/9.6.0/transforms/c3aa815953a38d1a192483059b76c5a6/transformed/ui-tooling/AndroidManifest.xml:23:9-25:39
 171            android:name="androidx.compose.ui.tooling.PreviewActivity"
-171-->[androidx.compose.ui:ui-tooling-android:1.9.0] /home/antigravity/.gradle/caches/9.6.0/transforms/d4426f3cb111099a68af3be9f6c49e6c/transformed/ui-tooling/AndroidManifest.xml:24:13-71
+171-->[androidx.compose.ui:ui-tooling-android:1.9.0] /home/antigravity/.gradle/caches/9.6.0/transforms/c3aa815953a38d1a192483059b76c5a6/transformed/ui-tooling/AndroidManifest.xml:24:13-71
 172            android:exported="true" />
-172-->[androidx.compose.ui:ui-tooling-android:1.9.0] /home/antigravity/.gradle/caches/9.6.0/transforms/d4426f3cb111099a68af3be9f6c49e6c/transformed/ui-tooling/AndroidManifest.xml:25:13-36
+172-->[androidx.compose.ui:ui-tooling-android:1.9.0] /home/antigravity/.gradle/caches/9.6.0/transforms/c3aa815953a38d1a192483059b76c5a6/transformed/ui-tooling/AndroidManifest.xml:25:13-36
 173
 174        <receiver
-174-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/5fb0852a67b24709892c1b3422286df5/transformed/profileinstaller-1.4.0/AndroidManifest.xml:34:9-52:20
+174-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:34:9-52:20
 175            android:name="androidx.profileinstaller.ProfileInstallReceiver"
-175-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/5fb0852a67b24709892c1b3422286df5/transformed/profileinstaller-1.4.0/AndroidManifest.xml:35:13-76
+175-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:35:13-76
 176            android:directBootAware="false"
-176-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/5fb0852a67b24709892c1b3422286df5/transformed/profileinstaller-1.4.0/AndroidManifest.xml:36:13-44
+176-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:36:13-44
 177            android:enabled="true"
-177-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/5fb0852a67b24709892c1b3422286df5/transformed/profileinstaller-1.4.0/AndroidManifest.xml:37:13-35
+177-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:37:13-35
 178            android:exported="true"
-178-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/5fb0852a67b24709892c1b3422286df5/transformed/profileinstaller-1.4.0/AndroidManifest.xml:38:13-36
+178-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:38:13-36
 179            android:permission="android.permission.DUMP" >
-179-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/5fb0852a67b24709892c1b3422286df5/transformed/profileinstaller-1.4.0/AndroidManifest.xml:39:13-57
+179-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:39:13-57
 180            <intent-filter>
-180-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/5fb0852a67b24709892c1b3422286df5/transformed/profileinstaller-1.4.0/AndroidManifest.xml:40:13-42:29
+180-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:40:13-42:29
 181                <action android:name="androidx.profileinstaller.action.INSTALL_PROFILE" />
-181-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/5fb0852a67b24709892c1b3422286df5/transformed/profileinstaller-1.4.0/AndroidManifest.xml:41:17-91
-181-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/5fb0852a67b24709892c1b3422286df5/transformed/profileinstaller-1.4.0/AndroidManifest.xml:41:25-88
+181-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:41:17-91
+181-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:41:25-88
 182            </intent-filter>
 183            <intent-filter>
-183-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/5fb0852a67b24709892c1b3422286df5/transformed/profileinstaller-1.4.0/AndroidManifest.xml:43:13-45:29
+183-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:43:13-45:29
 184                <action android:name="androidx.profileinstaller.action.SKIP_FILE" />
-184-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/5fb0852a67b24709892c1b3422286df5/transformed/profileinstaller-1.4.0/AndroidManifest.xml:44:17-85
-184-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/5fb0852a67b24709892c1b3422286df5/transformed/profileinstaller-1.4.0/AndroidManifest.xml:44:25-82
+184-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:44:17-85
+184-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:44:25-82
 185            </intent-filter>
 186            <intent-filter>
-186-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/5fb0852a67b24709892c1b3422286df5/transformed/profileinstaller-1.4.0/AndroidManifest.xml:46:13-48:29
+186-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:46:13-48:29
 187                <action android:name="androidx.profileinstaller.action.SAVE_PROFILE" />
-187-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/5fb0852a67b24709892c1b3422286df5/transformed/profileinstaller-1.4.0/AndroidManifest.xml:47:17-88
-187-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/5fb0852a67b24709892c1b3422286df5/transformed/profileinstaller-1.4.0/AndroidManifest.xml:47:25-85
+187-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:47:17-88
+187-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:47:25-85
 188            </intent-filter>
 189            <intent-filter>
-189-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/5fb0852a67b24709892c1b3422286df5/transformed/profileinstaller-1.4.0/AndroidManifest.xml:49:13-51:29
+189-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:49:13-51:29
 190                <action android:name="androidx.profileinstaller.action.BENCHMARK_OPERATION" />
-190-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/5fb0852a67b24709892c1b3422286df5/transformed/profileinstaller-1.4.0/AndroidManifest.xml:50:17-95
-190-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/5fb0852a67b24709892c1b3422286df5/transformed/profileinstaller-1.4.0/AndroidManifest.xml:50:25-92
+190-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:50:17-95
+190-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:50:25-92
 191            </intent-filter>
 192        </receiver>
 193    </application>
