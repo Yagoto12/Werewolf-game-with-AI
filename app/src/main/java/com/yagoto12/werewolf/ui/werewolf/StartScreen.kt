@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,12 +24,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.NightlightRound
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -36,6 +41,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -51,6 +57,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.yagoto12.werewolf.game.AiLearningSnapshot
+import com.yagoto12.werewolf.game.GameConfig
+import com.yagoto12.werewolf.game.WerewolfRoster
 import com.yagoto12.werewolf.game.WerewolfUiState
 import com.yagoto12.werewolf.llm.GemmaModelConfig
 import com.yagoto12.werewolf.ui.chat.LlmBackendType
@@ -78,10 +87,15 @@ internal fun expressiveScallopShape(lobes: Int = 9, depth: Float = 0.09f): Shape
         close()
     }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WerewolfStartScreen(
     uiState: WerewolfUiState,
     onStartGame: () -> Unit,
+    onUpdateTotalPlayers: (Int) -> Unit,
+    onUpdateWerewolfCount: (Int) -> Unit,
+    onUpdateSeerCount: (Int) -> Unit,
+    onResetLearning: () -> Unit,
     onDownloadModel: () -> Unit,
     onCancelDownload: () -> Unit,
     onRecheckModel: () -> Unit,
@@ -89,6 +103,7 @@ fun WerewolfStartScreen(
     modifier: Modifier = Modifier
 ) {
     val scrollState = rememberScrollState()
+    val config = uiState.config
 
     Box(
         modifier = modifier
@@ -109,29 +124,29 @@ fun WerewolfStartScreen(
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .verticalScroll(scrollState)
-                .padding(horizontal = 20.dp, vertical = 20.dp),
+                .padding(horizontal = 20.dp, vertical = 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
             // M3E Expressive Hero Emblem
             Surface(
                 shape = expressiveScallopShape(lobes = 9, depth = 0.08f),
                 color = MaterialTheme.colorScheme.primaryContainer,
                 tonalElevation = 4.dp,
-                modifier = Modifier.size(108.dp)
+                modifier = Modifier.size(96.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.Rounded.NightlightRound,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(48.dp)
+                        modifier = Modifier.size(44.dp)
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
             Text(
                 text = "AI 人狼ゲーム",
@@ -140,7 +155,7 @@ fun WerewolfStartScreen(
                 textAlign = TextAlign.Center
             )
 
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(4.dp))
 
             Text(
                 text = "Powered by ${GemmaModelConfig.MODEL_NAME} (On-Device)",
@@ -148,28 +163,38 @@ fun WerewolfStartScreen(
                 color = MaterialTheme.colorScheme.primary
             )
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(18.dp))
 
-            // M3E Expressive Rule Cards
+            // Summary Pills
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 RulePillCard(
                     icon = Icons.Rounded.Groups,
-                    title = "5人村",
-                    subtitle = "あなた + AI 4人",
+                    title = "${config.safeTotalPlayers}人村",
+                    subtitle = "あなた + AI ${config.safeTotalPlayers - 1}人",
                     modifier = Modifier.weight(1f)
                 )
                 RulePillCard(
                     icon = Icons.Rounded.Shuffle,
                     title = "ランダム配役",
-                    subtitle = "人狼 1 / 村人 4",
+                    subtitle = config.roleSummary(),
                     modifier = Modifier.weight(1f)
                 )
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Game Setup Card (5-8 players, 0-1 Seer, 1-2 Werewolves)
+            GameSettingsCard(
+                config = config,
+                onUpdateTotalPlayers = onUpdateTotalPlayers,
+                onUpdateWerewolfCount = onUpdateWerewolfCount,
+                onUpdateSeerCount = onUpdateSeerCount
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
 
             // AI Cast Preview Card
             Card(
@@ -179,7 +204,7 @@ fun WerewolfStartScreen(
                 ),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(20.dp)) {
+                Column(modifier = Modifier.padding(18.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             imageVector = Icons.Rounded.AutoAwesome,
@@ -189,29 +214,30 @@ fun WerewolfStartScreen(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "参加する AI プレイヤー",
+                            text = "参加する AI プレイヤー（自由発言・割り込みOK）",
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                         )
                     }
                     Spacer(modifier = Modifier.height(12.dp))
-                    Row(
+                    val aiNames = WerewolfRoster.previewAiNames(config.safeTotalPlayers)
+                    val badgeColors = listOf(
+                        MaterialTheme.colorScheme.primaryContainer,
+                        MaterialTheme.colorScheme.secondaryContainer,
+                        MaterialTheme.colorScheme.tertiaryContainer,
+                        MaterialTheme.colorScheme.surfaceVariant
+                    )
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        val aiNames = listOf("アリス", "ボブ", "チャーリー", "デイジー")
-                        val badgeColors = listOf(
-                            MaterialTheme.colorScheme.primaryContainer,
-                            MaterialTheme.colorScheme.secondaryContainer,
-                            MaterialTheme.colorScheme.tertiaryContainer,
-                            MaterialTheme.colorScheme.surfaceVariant
-                        )
                         aiNames.forEachIndexed { idx, name ->
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Box(
                                     modifier = Modifier
-                                        .size(46.dp)
+                                        .size(42.dp)
                                         .clip(CircleShape)
-                                        .background(badgeColors[idx]),
+                                        .background(badgeColors[idx % badgeColors.size]),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
@@ -222,10 +248,10 @@ fun WerewolfStartScreen(
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                 }
-                                Spacer(modifier = Modifier.height(6.dp))
+                                Spacer(modifier = Modifier.height(4.dp))
                                 Text(
                                     text = name,
-                                    style = MaterialTheme.typography.labelMedium
+                                    style = MaterialTheme.typography.labelSmall
                                 )
                             }
                         }
@@ -233,7 +259,15 @@ fun WerewolfStartScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // AI Learning Memory Card
+            AiLearningCard(
+                learning = uiState.learning,
+                onResetLearning = onResetLearning
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
 
             // Model Status & Backend Card
             ModelStatusCard(
@@ -245,7 +279,7 @@ fun WerewolfStartScreen(
                 onSwitchBackend = onSwitchBackend
             )
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
             // M3E Expressive Large Pill CTA Button
             val isReady = uiState.modelStatus is ModelStatus.Ready
@@ -269,12 +303,180 @@ fun WerewolfStartScreen(
                 )
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
-                    text = if (isReady) "人狼ゲームを始める" else "AIモデルの準備が必要です",
+                    text = if (isReady) "${config.safeTotalPlayers}人で人狼を始める" else "AIモデルの準備が必要です",
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                 )
             }
 
             Spacer(modifier = Modifier.height(16.dp))
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun GameSettingsCard(
+    config: GameConfig,
+    onUpdateTotalPlayers: (Int) -> Unit,
+    onUpdateWerewolfCount: (Int) -> Unit,
+    onUpdateSeerCount: (Int) -> Unit
+) {
+    Card(
+        shape = RoundedCornerShape(28.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        ),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(18.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Rounded.Tune,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "ルール設定",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Text(
+                text = "人数（あなた含む）",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                listOf(5, 6, 7, 8).forEach { count ->
+                    FilterChip(
+                        selected = config.safeTotalPlayers == count,
+                        onClick = { onUpdateTotalPlayers(count) },
+                        label = { Text("${count}人") }
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "人狼",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(1, 2).forEach { count ->
+                            FilterChip(
+                                selected = config.safeWerewolfCount == count,
+                                onClick = { onUpdateWerewolfCount(count) },
+                                label = { Text("${count}人") }
+                            )
+                        }
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "占い師",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(0, 1).forEach { count ->
+                            FilterChip(
+                                selected = config.safeSeerCount == count,
+                                onClick = { onUpdateSeerCount(count) },
+                                label = { Text("${count}人") }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AiLearningCard(
+    learning: AiLearningSnapshot,
+    onResetLearning: () -> Unit
+) {
+    Card(
+        shape = RoundedCornerShape(28.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.4f)
+        ),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(18.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Rounded.Psychology,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "AI 学習メモリ（${learning.totalGames}戦）",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onTertiaryContainer
+                    )
+                }
+                if (learning.totalGames > 0) {
+                    IconButton(onClick = onResetLearning, modifier = Modifier.size(32.dp)) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = "学習リセット",
+                            tint = MaterialTheme.colorScheme.onTertiaryContainer
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            if (learning.totalGames == 0) {
+                Text(
+                    text = "勝敗が決まるたびにプレイを振り返り、次の試合に教訓を活かします。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f)
+                )
+            } else {
+                Text(
+                    text = "村人陣営 ${learning.villagerWins}勝 / 人狼陣営 ${learning.werewolfWins}勝",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer
+                )
+                if (learning.lessons.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    learning.lessons.take(2).forEach { lesson ->
+                        Text(
+                            text = "・$lesson",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.9f)
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -293,14 +495,14 @@ private fun RulePillCard(
         ),
         modifier = modifier
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(14.dp)) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSecondaryContainer,
                 modifier = Modifier.size(22.dp)
             )
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
@@ -331,7 +533,7 @@ private fun ModelStatusCard(
         ),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(20.dp)) {
+        Column(modifier = Modifier.padding(18.dp)) {
             when (modelStatus) {
                 ModelStatus.Checking -> {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -348,7 +550,7 @@ private fun ModelStatusCard(
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "端末内で 4人の AI を動かすため、モデル（約 2.58 GB）をダウンロードしてください。",
+                        text = "端末内で AI を動かすため、モデル（約 2.58 GB）をダウンロードしてください。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
