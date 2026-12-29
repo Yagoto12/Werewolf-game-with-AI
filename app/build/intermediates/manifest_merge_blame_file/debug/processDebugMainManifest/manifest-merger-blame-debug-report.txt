@@ -1,8 +1,8 @@
 1<?xml version="1.0" encoding="utf-8"?>
 2<manifest xmlns:android="http://schemas.android.com/apk/res/android"
 3    package="com.yagoto12.werewolf"
-4    android:versionCode="5"
-5    android:versionName="1.4.0" >
+4    android:versionCode="6"
+5    android:versionName="1.5.0" >
 6
 7    <uses-sdk
 7-->INJECTED
@@ -57,7 +57,7 @@
 32-->[androidx.core:core:1.15.0] /home/antigravity/.gradle/caches/9.6.0/transforms/e404574fba47a76f1659e56ad1cbf71b/transformed/core-1.15.0/AndroidManifest.xml:26:22-94
 33
 34    <application
-34-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:16:5-52:19
+34-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:16:5-53:19
 35        android:allowBackup="true"
 35-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:17:9-35
 36        android:appComponentFactory="androidx.core.app.CoreComponentFactory"
@@ -69,339 +69,341 @@
 39-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:18:9-41
 40        android:supportsRtl="true"
 40-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:19:9-35
-41        android:theme="@style/Theme.WerewolfGameWithAI" >
-41-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:20:9-56
-42        <uses-native-library
-42-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:22:9-24:40
-43            android:name="libvndksupport.so"
-43-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:13-45
-44            android:required="false" />
-44-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-37
-45        <uses-native-library
-45-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:22:9-24:40
-46            android:name="libOpenCL.so"
-46-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:13-45
-47            android:required="false" />
-47-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-37
-48
-49        <activity
-49-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:29:9-39:20
-50            android:name="com.yagoto12.werewolf.MainActivity"
-50-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:30:13-41
-51            android:exported="true"
-51-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:31:13-36
-52            android:theme="@style/Theme.WerewolfGameWithAI"
-52-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:33:13-60
-53            android:windowSoftInputMode="adjustResize" >
-53-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:32:13-55
-54            <intent-filter>
-54-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:34:13-38:29
-55                <action android:name="android.intent.action.MAIN" />
-55-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:35:17-69
-55-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:35:25-66
-56
-57                <category android:name="android.intent.category.LAUNCHER" />
-57-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:37:17-77
-57-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:37:27-74
-58            </intent-filter>
-59        </activity>
-60
-61        <service
-61-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:41:9-51:19
-62            android:name="com.yagoto12.werewolf.net.WerewolfHceService"
-62-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:42:13-51
-63            android:exported="true"
-63-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:43:13-36
-64            android:permission="android.permission.BIND_NFC_SERVICE" >
-64-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:44:13-69
-65            <intent-filter>
-65-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:45:13-47:29
-66                <action android:name="android.nfc.cardemulation.action.HOST_APDU_SERVICE" />
-66-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:46:17-93
-66-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:46:25-90
-67            </intent-filter>
-68
-69            <meta-data
-69-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:48:13-50:55
-70                android:name="android.nfc.cardemulation.host_apdu_service"
-70-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:49:17-75
-71                android:resource="@xml/apduservice" />
-71-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:50:17-52
-72        </service>
-73        <!--
-74         Applications that target Android S+ require explicit declaration of
-75             any referenced vendor-provided libraries.
-76        -->
-77        <uses-native-library
-77-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:22:9-24:40
-78            android:name="libOpenCL.so"
-78-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:13-45
-79            android:required="false" />
-79-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-37
-80        <uses-native-library
-80-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:22:9-24:40
-81            android:name="libOpenCL-car.so"
-81-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:13-45
-82            android:required="false" />
-82-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-37
-83        <uses-native-library
-83-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:22:9-24:40
-84            android:name="libOpenCL-pixel.so"
-84-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:13-45
-85            android:required="false" />
-85-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-37
-86        <uses-native-library
-86-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:22:9-24:40
-87            android:name="libvndksupport.so"
-87-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:13-45
-88            android:required="false" /> <!-- Qualcomm NPU -->
-88-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-37
-89        <uses-native-library
-89-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:22:9-24:40
-90            android:name="libcdsprpc.so"
-90-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:13-45
-91            android:required="false" /> <!-- Google Tensor NPU -->
-91-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-37
-92        <uses-native-library
-92-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:22:9-24:40
-93            android:name="libedgetpu_util.so"
-93-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:13-45
-94            android:required="false" />
-94-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-37
-95        <uses-native-library
-95-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:22:9-24:40
-96            android:name="libedgetpu_litert.so"
-96-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:13-45
-97            android:required="false" /> <!-- MTK NPU -->
-97-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-37
-98        <!-- Utils -->
-99        <uses-native-library
-99-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:22:9-24:40
-100            android:name="libneuron_sys_util.mtk.so"
-100-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:13-45
-101            android:required="false" /> <!-- Libs needed if using the runtime from the system. -->
-101-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-37
-102        <uses-native-library
-102-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:22:9-24:40
-103            android:name="libneuronusdk_adapter.mtk.so"
-103-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:13-45
-104            android:required="false" />
-104-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-37
-105        <uses-native-library
-105-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:22:9-24:40
-106            android:name="libneuronusdk_adapter.9.mtk.so"
-106-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:13-45
-107            android:required="false" />
-107-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-37
-108        <uses-native-library
-108-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:22:9-24:40
-109            android:name="libneuron_adapter_mgvi.so"
-109-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:13-45
-110            android:required="false" /> <!-- Libs needed if bundling the runtime with the app. -->
-110-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-37
-111        <!-- AIDL Service -->
-112        <uses-native-library
-112-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:22:9-24:40
-113            android:name="libapuwareutils_v2.mtk.so"
-113-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:13-45
-114            android:required="false" />
-114-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-37
-115        <uses-native-library
-115-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:22:9-24:40
-116            android:name="libapuwareutils.mtk.so"
-116-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:13-45
-117            android:required="false" />
-117-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-37
-118        <uses-native-library
-118-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:22:9-24:40
-119            android:name="libapuwareapusys_v2.mtk.so"
-119-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:13-45
-120            android:required="false" /> <!-- DSP -->
-120-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-37
-121        <uses-native-library
-121-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:22:9-24:40
-122            android:name="libmvpuop_mtk_nn.mtk.so"
-122-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:13-45
-123            android:required="false" />
-123-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-37
-124        <uses-native-library
-124-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:22:9-24:40
-125            android:name="libmvpuop_mtk_cv.mtk.so"
-125-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:13-45
-126            android:required="false" />
-126-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-37
-127        <uses-native-library
-127-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:22:9-24:40
-128            android:name="libmvpu_runtime_pub.mtk.so"
-128-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:13-45
-129            android:required="false" />
-129-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-37
-130        <uses-native-library
-130-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:22:9-24:40
-131            android:name="libmvpu_engine_pub.mtk.so"
-131-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:13-45
-132            android:required="false" />
-132-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-37
-133        <uses-native-library
-133-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:22:9-24:40
-134            android:name="libmvpu_pattern_pub.mtk.so"
-134-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:13-45
-135            android:required="false" />
-135-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-37
-136        <uses-native-library
-136-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:22:9-24:40
-137            android:name="libmvpuop25_mtk_nn.mtk.so"
-137-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:13-45
-138            android:required="false" />
-138-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-37
-139        <uses-native-library
-139-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:22:9-24:40
-140            android:name="libmvpuop25_mtk_cv.mtk.so"
-140-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:13-45
-141            android:required="false" />
-141-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-37
-142        <uses-native-library
-142-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:22:9-24:40
-143            android:name="libmvpu_runtime_25_pub.mtk.so"
-143-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:13-45
-144            android:required="false" />
-144-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-37
-145        <uses-native-library
-145-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:22:9-24:40
-146            android:name="libmvpu_engine_25_pub.mtk.so"
-146-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:13-45
-147            android:required="false" />
-147-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-37
-148        <uses-native-library
-148-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:22:9-24:40
-149            android:name="libmvpu_pattern_25_pub.mtk.so"
-149-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:13-45
-150            android:required="false" />
-150-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-37
-151        <uses-native-library
-151-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:22:9-24:40
-152            android:name="libmvpu_config.mtk.so"
-152-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:13-45
-153            android:required="false" />
-153-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-37
-154        <uses-native-library
-154-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:22:9-24:40
-155            android:name="libmvpup30_mtk_nn.mtk.so"
-155-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:13-45
-156            android:required="false" />
-156-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-37
-157        <uses-native-library
-157-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:22:9-24:40
-158            android:name="libmvpup30_mtk_cv.mtk.so"
-158-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:13-45
-159            android:required="false" />
-159-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-37
-160        <uses-native-library
-160-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:22:9-24:40
-161            android:name="libmvpu_runtime_30.mtk.so"
-161-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:13-45
-162            android:required="false" />
-162-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-37
-163        <uses-native-library
-163-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:22:9-24:40
-164            android:name="libmvpu_engine_30.mtk.so"
-164-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:13-45
-165            android:required="false" />
-165-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-37
-166        <uses-native-library
-166-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:22:9-24:40
-167            android:name="libmvpu_pattern_30.mtk.so"
-167-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:13-45
-168            android:required="false" />
-168-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-37
-169        <uses-native-library
-169-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:22:9-24:40
-170            android:name="libmvpuop30_mtk_nn.mtk.so"
-170-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:13-45
-171            android:required="false" />
-171-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-37
-172
-173        <activity
-173-->[androidx.compose.ui:ui-test-manifest:1.9.0] /home/antigravity/.gradle/caches/9.6.0/transforms/3b59c219f647eebf2922720d42f81635/transformed/ui-test-manifest-1.9.0/AndroidManifest.xml:23:9-26:79
-174            android:name="androidx.activity.ComponentActivity"
-174-->[androidx.compose.ui:ui-test-manifest:1.9.0] /home/antigravity/.gradle/caches/9.6.0/transforms/3b59c219f647eebf2922720d42f81635/transformed/ui-test-manifest-1.9.0/AndroidManifest.xml:24:13-63
-175            android:exported="true"
-175-->[androidx.compose.ui:ui-test-manifest:1.9.0] /home/antigravity/.gradle/caches/9.6.0/transforms/3b59c219f647eebf2922720d42f81635/transformed/ui-test-manifest-1.9.0/AndroidManifest.xml:25:13-36
-176            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
-176-->[androidx.compose.ui:ui-test-manifest:1.9.0] /home/antigravity/.gradle/caches/9.6.0/transforms/3b59c219f647eebf2922720d42f81635/transformed/ui-test-manifest-1.9.0/AndroidManifest.xml:26:13-76
-177
-178        <provider
-178-->[androidx.emoji2:emoji2:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/951714adbf267cb2b0770d233f16b683/transformed/emoji2-1.4.0/AndroidManifest.xml:24:9-32:20
-179            android:name="androidx.startup.InitializationProvider"
-179-->[androidx.emoji2:emoji2:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/951714adbf267cb2b0770d233f16b683/transformed/emoji2-1.4.0/AndroidManifest.xml:25:13-67
-180            android:authorities="com.yagoto12.werewolf.androidx-startup"
-180-->[androidx.emoji2:emoji2:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/951714adbf267cb2b0770d233f16b683/transformed/emoji2-1.4.0/AndroidManifest.xml:26:13-68
-181            android:exported="false" >
-181-->[androidx.emoji2:emoji2:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/951714adbf267cb2b0770d233f16b683/transformed/emoji2-1.4.0/AndroidManifest.xml:27:13-37
-182            <meta-data
-182-->[androidx.emoji2:emoji2:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/951714adbf267cb2b0770d233f16b683/transformed/emoji2-1.4.0/AndroidManifest.xml:29:13-31:52
-183                android:name="androidx.emoji2.text.EmojiCompatInitializer"
-183-->[androidx.emoji2:emoji2:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/951714adbf267cb2b0770d233f16b683/transformed/emoji2-1.4.0/AndroidManifest.xml:30:17-75
-184                android:value="androidx.startup" />
-184-->[androidx.emoji2:emoji2:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/951714adbf267cb2b0770d233f16b683/transformed/emoji2-1.4.0/AndroidManifest.xml:31:17-49
-185            <meta-data
-185-->[androidx.lifecycle:lifecycle-process:2.10.0] /home/antigravity/.gradle/caches/9.6.0/transforms/13b6d3dc9e41155573bdd38df8f7a289/transformed/lifecycle-process-2.10.0/AndroidManifest.xml:29:13-31:52
-186                android:name="androidx.lifecycle.ProcessLifecycleInitializer"
-186-->[androidx.lifecycle:lifecycle-process:2.10.0] /home/antigravity/.gradle/caches/9.6.0/transforms/13b6d3dc9e41155573bdd38df8f7a289/transformed/lifecycle-process-2.10.0/AndroidManifest.xml:30:17-78
-187                android:value="androidx.startup" />
-187-->[androidx.lifecycle:lifecycle-process:2.10.0] /home/antigravity/.gradle/caches/9.6.0/transforms/13b6d3dc9e41155573bdd38df8f7a289/transformed/lifecycle-process-2.10.0/AndroidManifest.xml:31:17-49
-188            <meta-data
-188-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:29:13-31:52
-189                android:name="androidx.profileinstaller.ProfileInstallerInitializer"
-189-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:30:17-85
-190                android:value="androidx.startup" />
-190-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:31:17-49
-191        </provider>
-192
-193        <activity
-193-->[androidx.compose.ui:ui-tooling-android:1.9.0] /home/antigravity/.gradle/caches/9.6.0/transforms/c3aa815953a38d1a192483059b76c5a6/transformed/ui-tooling/AndroidManifest.xml:23:9-25:39
-194            android:name="androidx.compose.ui.tooling.PreviewActivity"
-194-->[androidx.compose.ui:ui-tooling-android:1.9.0] /home/antigravity/.gradle/caches/9.6.0/transforms/c3aa815953a38d1a192483059b76c5a6/transformed/ui-tooling/AndroidManifest.xml:24:13-71
-195            android:exported="true" />
-195-->[androidx.compose.ui:ui-tooling-android:1.9.0] /home/antigravity/.gradle/caches/9.6.0/transforms/c3aa815953a38d1a192483059b76c5a6/transformed/ui-tooling/AndroidManifest.xml:25:13-36
-196
-197        <receiver
-197-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:34:9-52:20
-198            android:name="androidx.profileinstaller.ProfileInstallReceiver"
-198-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:35:13-76
-199            android:directBootAware="false"
-199-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:36:13-44
-200            android:enabled="true"
-200-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:37:13-35
-201            android:exported="true"
-201-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:38:13-36
-202            android:permission="android.permission.DUMP" >
-202-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:39:13-57
-203            <intent-filter>
-203-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:40:13-42:29
-204                <action android:name="androidx.profileinstaller.action.INSTALL_PROFILE" />
-204-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:41:17-91
-204-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:41:25-88
-205            </intent-filter>
-206            <intent-filter>
-206-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:43:13-45:29
-207                <action android:name="androidx.profileinstaller.action.SKIP_FILE" />
-207-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:44:17-85
-207-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:44:25-82
-208            </intent-filter>
-209            <intent-filter>
-209-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:46:13-48:29
-210                <action android:name="androidx.profileinstaller.action.SAVE_PROFILE" />
-210-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:47:17-88
-210-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:47:25-85
-211            </intent-filter>
-212            <intent-filter>
-212-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:49:13-51:29
-213                <action android:name="androidx.profileinstaller.action.BENCHMARK_OPERATION" />
-213-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:50:17-95
-213-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:50:25-92
-214            </intent-filter>
-215        </receiver>
-216    </application>
-217
-218</manifest>
+41        android:theme="@style/Theme.WerewolfGameWithAI"
+41-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:21:9-56
+42        android:usesCleartextTraffic="true" >
+42-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:20:9-44
+43        <uses-native-library
+43-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:9-25:40
+44            android:name="libvndksupport.so"
+44-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-45
+45            android:required="false" />
+45-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:25:13-37
+46        <uses-native-library
+46-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:9-25:40
+47            android:name="libOpenCL.so"
+47-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-45
+48            android:required="false" />
+48-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:25:13-37
+49
+50        <activity
+50-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:30:9-40:20
+51            android:name="com.yagoto12.werewolf.MainActivity"
+51-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:31:13-41
+52            android:exported="true"
+52-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:32:13-36
+53            android:theme="@style/Theme.WerewolfGameWithAI"
+53-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:34:13-60
+54            android:windowSoftInputMode="adjustResize" >
+54-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:33:13-55
+55            <intent-filter>
+55-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:35:13-39:29
+56                <action android:name="android.intent.action.MAIN" />
+56-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:36:17-69
+56-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:36:25-66
+57
+58                <category android:name="android.intent.category.LAUNCHER" />
+58-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:38:17-77
+58-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:38:27-74
+59            </intent-filter>
+60        </activity>
+61
+62        <service
+62-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:42:9-52:19
+63            android:name="com.yagoto12.werewolf.net.WerewolfHceService"
+63-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:43:13-51
+64            android:exported="true"
+64-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:44:13-36
+65            android:permission="android.permission.BIND_NFC_SERVICE" >
+65-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:45:13-69
+66            <intent-filter>
+66-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:46:13-48:29
+67                <action android:name="android.nfc.cardemulation.action.HOST_APDU_SERVICE" />
+67-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:47:17-93
+67-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:47:25-90
+68            </intent-filter>
+69
+70            <meta-data
+70-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:49:13-51:55
+71                android:name="android.nfc.cardemulation.host_apdu_service"
+71-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:50:17-75
+72                android:resource="@xml/apduservice" />
+72-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:51:17-52
+73        </service>
+74        <!--
+75         Applications that target Android S+ require explicit declaration of
+76             any referenced vendor-provided libraries.
+77        -->
+78        <uses-native-library
+78-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:9-25:40
+79            android:name="libOpenCL.so"
+79-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-45
+80            android:required="false" />
+80-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:25:13-37
+81        <uses-native-library
+81-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:9-25:40
+82            android:name="libOpenCL-car.so"
+82-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-45
+83            android:required="false" />
+83-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:25:13-37
+84        <uses-native-library
+84-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:9-25:40
+85            android:name="libOpenCL-pixel.so"
+85-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-45
+86            android:required="false" />
+86-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:25:13-37
+87        <uses-native-library
+87-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:9-25:40
+88            android:name="libvndksupport.so"
+88-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-45
+89            android:required="false" /> <!-- Qualcomm NPU -->
+89-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:25:13-37
+90        <uses-native-library
+90-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:9-25:40
+91            android:name="libcdsprpc.so"
+91-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-45
+92            android:required="false" /> <!-- Google Tensor NPU -->
+92-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:25:13-37
+93        <uses-native-library
+93-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:9-25:40
+94            android:name="libedgetpu_util.so"
+94-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-45
+95            android:required="false" />
+95-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:25:13-37
+96        <uses-native-library
+96-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:9-25:40
+97            android:name="libedgetpu_litert.so"
+97-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-45
+98            android:required="false" /> <!-- MTK NPU -->
+98-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:25:13-37
+99        <!-- Utils -->
+100        <uses-native-library
+100-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:9-25:40
+101            android:name="libneuron_sys_util.mtk.so"
+101-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-45
+102            android:required="false" /> <!-- Libs needed if using the runtime from the system. -->
+102-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:25:13-37
+103        <uses-native-library
+103-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:9-25:40
+104            android:name="libneuronusdk_adapter.mtk.so"
+104-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-45
+105            android:required="false" />
+105-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:25:13-37
+106        <uses-native-library
+106-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:9-25:40
+107            android:name="libneuronusdk_adapter.9.mtk.so"
+107-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-45
+108            android:required="false" />
+108-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:25:13-37
+109        <uses-native-library
+109-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:9-25:40
+110            android:name="libneuron_adapter_mgvi.so"
+110-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-45
+111            android:required="false" /> <!-- Libs needed if bundling the runtime with the app. -->
+111-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:25:13-37
+112        <!-- AIDL Service -->
+113        <uses-native-library
+113-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:9-25:40
+114            android:name="libapuwareutils_v2.mtk.so"
+114-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-45
+115            android:required="false" />
+115-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:25:13-37
+116        <uses-native-library
+116-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:9-25:40
+117            android:name="libapuwareutils.mtk.so"
+117-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-45
+118            android:required="false" />
+118-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:25:13-37
+119        <uses-native-library
+119-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:9-25:40
+120            android:name="libapuwareapusys_v2.mtk.so"
+120-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-45
+121            android:required="false" /> <!-- DSP -->
+121-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:25:13-37
+122        <uses-native-library
+122-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:9-25:40
+123            android:name="libmvpuop_mtk_nn.mtk.so"
+123-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-45
+124            android:required="false" />
+124-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:25:13-37
+125        <uses-native-library
+125-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:9-25:40
+126            android:name="libmvpuop_mtk_cv.mtk.so"
+126-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-45
+127            android:required="false" />
+127-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:25:13-37
+128        <uses-native-library
+128-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:9-25:40
+129            android:name="libmvpu_runtime_pub.mtk.so"
+129-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-45
+130            android:required="false" />
+130-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:25:13-37
+131        <uses-native-library
+131-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:9-25:40
+132            android:name="libmvpu_engine_pub.mtk.so"
+132-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-45
+133            android:required="false" />
+133-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:25:13-37
+134        <uses-native-library
+134-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:9-25:40
+135            android:name="libmvpu_pattern_pub.mtk.so"
+135-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-45
+136            android:required="false" />
+136-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:25:13-37
+137        <uses-native-library
+137-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:9-25:40
+138            android:name="libmvpuop25_mtk_nn.mtk.so"
+138-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-45
+139            android:required="false" />
+139-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:25:13-37
+140        <uses-native-library
+140-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:9-25:40
+141            android:name="libmvpuop25_mtk_cv.mtk.so"
+141-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-45
+142            android:required="false" />
+142-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:25:13-37
+143        <uses-native-library
+143-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:9-25:40
+144            android:name="libmvpu_runtime_25_pub.mtk.so"
+144-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-45
+145            android:required="false" />
+145-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:25:13-37
+146        <uses-native-library
+146-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:9-25:40
+147            android:name="libmvpu_engine_25_pub.mtk.so"
+147-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-45
+148            android:required="false" />
+148-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:25:13-37
+149        <uses-native-library
+149-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:9-25:40
+150            android:name="libmvpu_pattern_25_pub.mtk.so"
+150-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-45
+151            android:required="false" />
+151-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:25:13-37
+152        <uses-native-library
+152-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:9-25:40
+153            android:name="libmvpu_config.mtk.so"
+153-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-45
+154            android:required="false" />
+154-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:25:13-37
+155        <uses-native-library
+155-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:9-25:40
+156            android:name="libmvpup30_mtk_nn.mtk.so"
+156-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-45
+157            android:required="false" />
+157-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:25:13-37
+158        <uses-native-library
+158-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:9-25:40
+159            android:name="libmvpup30_mtk_cv.mtk.so"
+159-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-45
+160            android:required="false" />
+160-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:25:13-37
+161        <uses-native-library
+161-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:9-25:40
+162            android:name="libmvpu_runtime_30.mtk.so"
+162-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-45
+163            android:required="false" />
+163-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:25:13-37
+164        <uses-native-library
+164-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:9-25:40
+165            android:name="libmvpu_engine_30.mtk.so"
+165-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-45
+166            android:required="false" />
+166-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:25:13-37
+167        <uses-native-library
+167-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:9-25:40
+168            android:name="libmvpu_pattern_30.mtk.so"
+168-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-45
+169            android:required="false" />
+169-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:25:13-37
+170        <uses-native-library
+170-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:23:9-25:40
+171            android:name="libmvpuop30_mtk_nn.mtk.so"
+171-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:24:13-45
+172            android:required="false" />
+172-->/home/antigravity/Yagoto12/Werewolf-game-with-AI/app/src/main/AndroidManifest.xml:25:13-37
+173
+174        <activity
+174-->[androidx.compose.ui:ui-test-manifest:1.9.0] /home/antigravity/.gradle/caches/9.6.0/transforms/3b59c219f647eebf2922720d42f81635/transformed/ui-test-manifest-1.9.0/AndroidManifest.xml:23:9-26:79
+175            android:name="androidx.activity.ComponentActivity"
+175-->[androidx.compose.ui:ui-test-manifest:1.9.0] /home/antigravity/.gradle/caches/9.6.0/transforms/3b59c219f647eebf2922720d42f81635/transformed/ui-test-manifest-1.9.0/AndroidManifest.xml:24:13-63
+176            android:exported="true"
+176-->[androidx.compose.ui:ui-test-manifest:1.9.0] /home/antigravity/.gradle/caches/9.6.0/transforms/3b59c219f647eebf2922720d42f81635/transformed/ui-test-manifest-1.9.0/AndroidManifest.xml:25:13-36
+177            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+177-->[androidx.compose.ui:ui-test-manifest:1.9.0] /home/antigravity/.gradle/caches/9.6.0/transforms/3b59c219f647eebf2922720d42f81635/transformed/ui-test-manifest-1.9.0/AndroidManifest.xml:26:13-76
+178
+179        <provider
+179-->[androidx.emoji2:emoji2:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/951714adbf267cb2b0770d233f16b683/transformed/emoji2-1.4.0/AndroidManifest.xml:24:9-32:20
+180            android:name="androidx.startup.InitializationProvider"
+180-->[androidx.emoji2:emoji2:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/951714adbf267cb2b0770d233f16b683/transformed/emoji2-1.4.0/AndroidManifest.xml:25:13-67
+181            android:authorities="com.yagoto12.werewolf.androidx-startup"
+181-->[androidx.emoji2:emoji2:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/951714adbf267cb2b0770d233f16b683/transformed/emoji2-1.4.0/AndroidManifest.xml:26:13-68
+182            android:exported="false" >
+182-->[androidx.emoji2:emoji2:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/951714adbf267cb2b0770d233f16b683/transformed/emoji2-1.4.0/AndroidManifest.xml:27:13-37
+183            <meta-data
+183-->[androidx.emoji2:emoji2:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/951714adbf267cb2b0770d233f16b683/transformed/emoji2-1.4.0/AndroidManifest.xml:29:13-31:52
+184                android:name="androidx.emoji2.text.EmojiCompatInitializer"
+184-->[androidx.emoji2:emoji2:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/951714adbf267cb2b0770d233f16b683/transformed/emoji2-1.4.0/AndroidManifest.xml:30:17-75
+185                android:value="androidx.startup" />
+185-->[androidx.emoji2:emoji2:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/951714adbf267cb2b0770d233f16b683/transformed/emoji2-1.4.0/AndroidManifest.xml:31:17-49
+186            <meta-data
+186-->[androidx.lifecycle:lifecycle-process:2.10.0] /home/antigravity/.gradle/caches/9.6.0/transforms/13b6d3dc9e41155573bdd38df8f7a289/transformed/lifecycle-process-2.10.0/AndroidManifest.xml:29:13-31:52
+187                android:name="androidx.lifecycle.ProcessLifecycleInitializer"
+187-->[androidx.lifecycle:lifecycle-process:2.10.0] /home/antigravity/.gradle/caches/9.6.0/transforms/13b6d3dc9e41155573bdd38df8f7a289/transformed/lifecycle-process-2.10.0/AndroidManifest.xml:30:17-78
+188                android:value="androidx.startup" />
+188-->[androidx.lifecycle:lifecycle-process:2.10.0] /home/antigravity/.gradle/caches/9.6.0/transforms/13b6d3dc9e41155573bdd38df8f7a289/transformed/lifecycle-process-2.10.0/AndroidManifest.xml:31:17-49
+189            <meta-data
+189-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:29:13-31:52
+190                android:name="androidx.profileinstaller.ProfileInstallerInitializer"
+190-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:30:17-85
+191                android:value="androidx.startup" />
+191-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:31:17-49
+192        </provider>
+193
+194        <activity
+194-->[androidx.compose.ui:ui-tooling-android:1.9.0] /home/antigravity/.gradle/caches/9.6.0/transforms/c3aa815953a38d1a192483059b76c5a6/transformed/ui-tooling/AndroidManifest.xml:23:9-25:39
+195            android:name="androidx.compose.ui.tooling.PreviewActivity"
+195-->[androidx.compose.ui:ui-tooling-android:1.9.0] /home/antigravity/.gradle/caches/9.6.0/transforms/c3aa815953a38d1a192483059b76c5a6/transformed/ui-tooling/AndroidManifest.xml:24:13-71
+196            android:exported="true" />
+196-->[androidx.compose.ui:ui-tooling-android:1.9.0] /home/antigravity/.gradle/caches/9.6.0/transforms/c3aa815953a38d1a192483059b76c5a6/transformed/ui-tooling/AndroidManifest.xml:25:13-36
+197
+198        <receiver
+198-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:34:9-52:20
+199            android:name="androidx.profileinstaller.ProfileInstallReceiver"
+199-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:35:13-76
+200            android:directBootAware="false"
+200-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:36:13-44
+201            android:enabled="true"
+201-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:37:13-35
+202            android:exported="true"
+202-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:38:13-36
+203            android:permission="android.permission.DUMP" >
+203-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:39:13-57
+204            <intent-filter>
+204-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:40:13-42:29
+205                <action android:name="androidx.profileinstaller.action.INSTALL_PROFILE" />
+205-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:41:17-91
+205-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:41:25-88
+206            </intent-filter>
+207            <intent-filter>
+207-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:43:13-45:29
+208                <action android:name="androidx.profileinstaller.action.SKIP_FILE" />
+208-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:44:17-85
+208-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:44:25-82
+209            </intent-filter>
+210            <intent-filter>
+210-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:46:13-48:29
+211                <action android:name="androidx.profileinstaller.action.SAVE_PROFILE" />
+211-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:47:17-88
+211-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:47:25-85
+212            </intent-filter>
+213            <intent-filter>
+213-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:49:13-51:29
+214                <action android:name="androidx.profileinstaller.action.BENCHMARK_OPERATION" />
+214-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:50:17-95
+214-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/antigravity/.gradle/caches/9.6.0/transforms/da0bf437eca8817fb7e5a1ac899f91fb/transformed/profileinstaller-1.4.0/AndroidManifest.xml:50:25-92
+215            </intent-filter>
+216        </receiver>
+217    </application>
+218
+219</manifest>
