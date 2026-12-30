@@ -157,6 +157,14 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
     @Volatile
     private var seerCoPendingToday: Boolean = false
 
+    @Volatile
+    private var aiSeerHasClaimed: Boolean = false
+
+    @Volatile
+    private var fakeSeerHasClaimed: Boolean = false
+
+    private val aiPrivateStances = mutableMapOf<String, String>()
+
     private val pendingHumanReply = AtomicBoolean(false)
     private val interruptForHuman = AtomicBoolean(false)
     private val interruptForPhaseChange = AtomicBoolean(false)
@@ -849,6 +857,9 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
             null
         }
         seerCoPendingToday = false
+        aiSeerHasClaimed = false
+        fakeSeerHasClaimed = false
+        aiPrivateStances.clear()
         lastSpeakerId = null
         lastSpeechText = null
         pendingHumanReply.set(false)
@@ -1027,17 +1038,24 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                     continue
                 }
 
-                val speaker = if (seerCoPendingToday && state.day >= 2) {
-                    seerCoPendingToday = false
-                    aliveAis.firstOrNull { it.role == Role.SEER }
-                        ?: aliveAis.firstOrNull { it.id == fakeSeerWolfId }
-                        ?: WerewolfRoster.pickNextSpeaker(aliveAis, lastSpeakerId, lastSpeechText)
-                } else {
-                    WerewolfRoster.pickNextSpeaker(
-                        aliveAis = aliveAis,
-                        lastSpeakerId = lastSpeakerId,
-                        recentText = lastSpeechText
-                    )
+                val aiSeer = aliveAis.firstOrNull { it.role == Role.SEER }
+                val needsMandatorySeerCo = state.day >= 2 && aiSeer != null && !aiSeerHasClaimed
+                val isMandatorySeerCoTurn = needsMandatorySeerCo
+
+                val speaker = when {
+                    needsMandatorySeerCo -> aiSeer
+                    seerCoPendingToday && state.day >= 2 -> {
+                        seerCoPendingToday = false
+                        aliveAis.firstOrNull { it.id == fakeSeerWolfId && !fakeSeerHasClaimed }
+                            ?: WerewolfRoster.pickNextSpeaker(aliveAis, lastSpeakerId, lastSpeechText)
+                    }
+                    else -> {
+                        WerewolfRoster.pickNextSpeaker(
+                            aliveAis = aliveAis,
+                            lastSpeakerId = lastSpeakerId,
+                            recentText = lastSpeechText
+                        )
+                    }
                 } ?: break
 
                 val pacing = WerewolfRoster.computeNextSpeechPacing(
@@ -1061,7 +1079,8 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
 
                 executeSingleAiSpeech(
                     ai = speaker,
-                    isQuickInterjection = pacing.isQuickInterjection
+                    isQuickInterjection = pacing.isQuickInterjection || isMandatorySeerCoTurn,
+                    isMandatorySeerCoTurn = isMandatorySeerCoTurn
                 )
             }
         }
@@ -1069,7 +1088,8 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
 
     private suspend fun executeSingleAiSpeech(
         ai: Player,
-        isQuickInterjection: Boolean
+        isQuickInterjection: Boolean,
+        isMandatorySeerCoTurn: Boolean = false
     ) {
         engineScope.launch {
             engineMutex.withLock {
@@ -1103,11 +1123,17 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                 var wasInterrupted = false
                 try {
                     val systemPrompt = buildAiSystemPrompt(ai, _uiState.value)
-                    val userPrompt = buildDiscussionPrompt(ai, _uiState.value, isQuickInterjection)
+                    val userPrompt = buildDiscussionPrompt(
+                        ai = ai,
+                        state = _uiState.value,
+                        isQuickInterjection = isQuickInterjection,
+                        isMandatorySeerCoTurn = isMandatorySeerCoTurn
+                    )
                     generated = runSingleTurnStreaming(
                         targetEngine = currentEngine,
                         systemInstruction = systemPrompt,
-                        userPrompt = userPrompt
+                        userPrompt = userPrompt,
+                        temperature = ai.thinkingProfile.temperature
                     ) { partial ->
                         updatePublicLogEntry(speechId, partial, isStreaming = true)
                         pushStateToGuest(force = false)
@@ -1122,7 +1148,7 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                 } finally {
                     val interruptedNow = wasInterrupted || interruptForHuman.get() || interruptForPhaseChange.get()
                     val cleaned = generated.trim()
-                    if (cleaned.isEmpty() && interruptedNow) {
+                    if (cleaned.isEmpty() && interruptedNow && !isMandatorySeerCoTurn) {
                         guestVisibleLogs.removeAll { it.id == speechId }
                         _uiState.update { s ->
                             s.copy(
@@ -1132,24 +1158,49 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                             )
                         }
                     } else {
-                        val finalText = when {
+                        val baseText = when {
                             cleaned.isEmpty() -> "うーん、まだわかんないな〜。"
                             interruptedNow -> "$cleaned…"
                             else -> cleaned
+                        }
+                        val finalText = if (isMandatorySeerCoTurn && ai.role == Role.SEER) {
+                            val latestResult = _uiState.value.seerResultsByPlayer[ai.id]?.lastOrNull()
+                            aiSeerHasClaimed = true
+                            WerewolfRoster.ensureSeerCoSpeech(baseText, latestResult)
+                        } else {
+                            if (ai.id == fakeSeerWolfId &&
+                                (baseText.contains("占い師") || baseText.contains("占いCO") || baseText.contains("占った"))
+                            ) {
+                                fakeSeerHasClaimed = true
+                            }
+                            baseText
                         }
                         updatePublicLogEntry(speechId, finalText, isStreaming = false)
                         _uiState.update { s ->
                             s.copy(isAiThinking = false, activeSpeakerName = null)
                         }
+                        updateAiPrivateStance(ai, finalText, _uiState.value)
+                        if (!interruptedNow && finalText.isNotEmpty()) {
+                            lastSpeakerId = ai.id
+                            lastSpeechText = finalText
+                        }
                     }
                     pushStateToGuest(force = true)
-                    if (!interruptedNow && cleaned.isNotEmpty()) {
-                        lastSpeakerId = ai.id
-                        lastSpeechText = cleaned
-                    }
                 }
             }
         }.join()
+    }
+
+    private fun updateAiPrivateStance(ai: Player, speech: String, state: WerewolfUiState) {
+        val mentionedOthers = state.alivePlayers
+            .filter { it.id != ai.id && speech.contains(it.name) }
+            .joinToString("・") { it.name }
+        val summary = if (mentionedOthers.isNotEmpty()) {
+            "前回は「$mentionedOthers」に言及して『${speech.take(45)}』と発言した"
+        } else {
+            "前回は『${speech.take(45)}』と発言した"
+        }
+        aiPrivateStances[ai.id] = summary
     }
 
     private fun updatePublicLogEntry(id: Long, text: String, isStreaming: Boolean) {
@@ -1688,6 +1739,7 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
 
             AiActionType.VOTE -> """
                 議論が終わったよ。追放したいプレイヤーを1人選んで投票して。
+                あなたの投票基準: ${ai.thinkingProfile.votingTendency}
                 候補: $candidateNames
                 ${formatRecentLogs(state.logs)}
                 選んだ相手の名前だけを1行で答えて。
@@ -1699,6 +1751,7 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                 targetEngine = targetEngine,
                 systemInstruction = systemPrompt,
                 userPrompt = prompt,
+                temperature = ai.thinkingProfile.temperature,
                 onPartial = {}
             )
             candidates.firstOrNull { reply.contains(it.name) } ?: candidates.random(Random)
@@ -1711,6 +1764,7 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
         targetEngine: Engine,
         systemInstruction: String,
         userPrompt: String,
+        temperature: Double = 0.85,
         onPartial: (String) -> Unit
     ): String {
         val conv = targetEngine.createConversation(
@@ -1719,7 +1773,7 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                 samplerConfig = SamplerConfig(
                     topK = 40,
                     topP = 0.95,
-                    temperature = 0.88
+                    temperature = temperature.coerceIn(0.4, 1.1)
                 )
             )
         )
@@ -1740,6 +1794,7 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
     private fun buildAiSystemPrompt(ai: Player, state: WerewolfUiState): String {
         val aliveNames = state.alivePlayers.joinToString("、") { it.name }
         val config = state.config
+        val profile = ai.thinkingProfile
         val roleHint = when (ai.role) {
             Role.WEREWOLF -> {
                 val fellows = state.players.filter { it.role == Role.WEREWOLF && it.id != ai.id }
@@ -1748,7 +1803,7 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                 } else {
                     ""
                 }
-                val bluffHint = if (ai.id == fakeSeerWolfId && state.day >= 2) {
+                val bluffHint = if (ai.id == fakeSeerWolfId && state.day >= 2 && !fakeSeerHasClaimed) {
                     "【今回の秘密作戦】あなたは2日目以降の朝に「実は自分が占い師だよ！」と嘘をついて（騙り）、他の誰かを人間か人狼だと偽の占い結果を自然に言ってみてね。"
                 } else {
                     ""
@@ -1764,7 +1819,11 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                     "まだ占いはしていないよ。"
                 }
                 val day2Hint = if (state.day >= 2 && results.isNotEmpty()) {
-                    "今は${state.day}日目の朝だよ！自分が占い師だと名乗り出て、最新の占い結果をみんなにハッキリ伝えてね。"
+                    if (!aiSeerHasClaimed) {
+                        "【必須行動】今は${state.day}日目の朝だよ！必ず自分が「占い師」だと名乗り出て（COして）、最新の占い結果をみんなにハッキリ伝えてね。"
+                    } else {
+                        "あなたは既に占い師として名乗り出ているよ。占った結果を踏まえて村をリードしてね。"
+                    }
                 } else {
                     ""
                 }
@@ -1776,18 +1835,22 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
             }
         }
 
-        // Uses merged learning (Host + Guest) during 2-player local matches!
+        val myStance = aiPrivateStances[ai.id]?.let { "\nあなたのこれまでの立場・記憶: $it" }.orEmpty()
         val learningSection = state.effectiveLearning.buildPromptSection()
         val learningBlock = if (learningSection.isNotEmpty()) "\n$learningSection" else ""
 
         return """
             あなたは${config.safeTotalPlayers}人村の人狼ゲームを友達同士で遊んでいる「${ai.name}」だよ。
+            あなたは他のAIとは全く別の個人であり、独自の思考回路を持っているよ。
             性格: ${ai.personality}
+            思考回路（考え方のクセ）: ${profile.thinkingStyle}
+            口癖・話し方: ${profile.speechHabits}
             配役: ${config.roleSummary()}
             生存者: $aliveNames
-            $roleHint$learningBlock
-            話し方ルール:
-            ・敬語（〜です、〜ます）は使わず、友達とワイワイ話すようなカジュアルなタメ口（〜だよ、〜じゃん、まじ？、いや待って、など）で話して。
+            $roleHint$myStance$learningBlock
+            絶対ルール:
+            ・他の人の言い回しや結論をそのままオウム返しせず、必ず「${ai.name}」ならではの思考回路と口癖で自分の意見を出して。
+            ・敬語（〜です、〜ます）は使わず、カジュアルなタメ口で話して。
             ・1〜2文で短くテンポよく発言して。自分の名前や「」は付けず、セリフだけを出力して。
         """.trimIndent()
     }
@@ -1795,18 +1858,27 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
     private fun buildDiscussionPrompt(
         ai: Player,
         state: WerewolfUiState,
-        isQuickInterjection: Boolean
+        isQuickInterjection: Boolean,
+        isMandatorySeerCoTurn: Boolean = false
     ): String {
         val recent = formatRecentLogs(state.logs, limit = 14)
-        val interjectionHint = if (isQuickInterjection) {
-            "直前の発言にすぐツッコミや反応を入れたくなったタイミング！勢いよくカジュアルに返して。"
-        } else {
-            "直前の流れを踏まえて、自分の意見や質問をカジュアルなタメ口で1〜2文話して。"
+        val actionHint = when {
+            isMandatorySeerCoTurn && ai.role == Role.SEER -> {
+                val latest = state.seerResultsByPlayer[ai.id]?.lastOrNull()
+                val resultDesc = latest?.formatShort() ?: "占い結果"
+                "今は${state.day}日目の朝！真っ先に「占い師」であることを名乗り出て（CO）、$resultDesc をみんなに伝えて！"
+            }
+            isQuickInterjection -> {
+                "直前の発言にすぐツッコミや反応を入れたくなったタイミング！${ai.name}らしい口癖で勢いよく返して。"
+            }
+            else -> {
+                "直前の流れを踏まえて、${ai.name}ならではの思考回路で意見や疑問をカジュアルに1〜2文話して。"
+            }
         }
         return """
             今は${state.day}日目の昼の自由議論中だよ。
             $recent
-            ${ai.name}として発言して。$interjectionHint
+            ${ai.name}として発言して。$actionHint
         """.trimIndent()
     }
 

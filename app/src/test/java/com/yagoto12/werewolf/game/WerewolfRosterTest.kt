@@ -216,4 +216,26 @@ class WerewolfRosterTest {
         assertEquals(Role.WEREWOLF, revealedAtEnd.first { it.id == WerewolfRoster.HOST_PLAYER_ID }.role)
         assertEquals(Role.SEER, revealedAtEnd.first { it.id == "ai_1" }.role)
     }
+
+    @Test
+    fun allSevenAiPlayersHaveDistinctThinkingProfiles() {
+        val profiles = WerewolfRoster.AI_TEMPLATES.map { it.thinkingProfile }
+        assertEquals(7, profiles.size)
+        assertEquals(7, profiles.map { it.thinkingStyle }.toSet().size)
+        assertEquals(7, profiles.map { it.speechHabits }.toSet().size)
+        assertEquals(7, profiles.map { it.votingTendency }.toSet().size)
+    }
+
+    @Test
+    fun ensureSeerCoSpeechAlwaysIncludesSeerRoleAndResult() {
+        val wolfResult = SeerResult(day = 1, targetId = "ai_2", targetName = "ボブ", isWerewolf = true)
+        val vagueReply = "ボブがちょっと怪しいと思うんだよね。"
+        val fixed = WerewolfRoster.ensureSeerCoSpeech(vagueReply, wolfResult)
+        assertTrue(fixed.contains("占い師"))
+        assertTrue(fixed.contains("ボブ"))
+        assertTrue(fixed.contains("人狼"))
+
+        val alreadyExplicit = "実は占い師だよ！ボブを占ったら人狼だった！"
+        assertEquals(alreadyExplicit, WerewolfRoster.ensureSeerCoSpeech(alreadyExplicit, wolfResult))
+    }
 }

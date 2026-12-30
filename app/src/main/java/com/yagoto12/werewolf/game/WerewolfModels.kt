@@ -74,6 +74,22 @@ enum class Winner(val title: String, val subtitle: String) {
     )
 }
 
+data class AiThinkingProfile(
+    val thinkingStyle: String,
+    val speechHabits: String,
+    val votingTendency: String,
+    val temperature: Double
+) {
+    companion object {
+        val DEFAULT = AiThinkingProfile(
+            thinkingStyle = "周りの発言を聞いて冷静に考える。",
+            speechHabits = "〜だよ、〜かな",
+            votingTendency = "一番怪しいと思った人に投票する。",
+            temperature = 0.85
+        )
+    }
+}
+
 data class Player(
     val id: String,
     val name: String,
@@ -81,7 +97,8 @@ data class Player(
     val personality: String,
     val role: Role = Role.VILLAGER,
     val isAlive: Boolean = true,
-    val avatarColorIndex: Int = 0
+    val avatarColorIndex: Int = 0,
+    val thinkingProfile: AiThinkingProfile = AiThinkingProfile.DEFAULT
 )
 
 data class SeerResult(
@@ -127,54 +144,123 @@ object WerewolfRoster {
             id = "ai_1",
             name = "アリス",
             isHuman = false,
-            personality = "クールだけどフレンドリー。発言の矛盾にすぐ気づいて軽くツッコむタイプ。",
-            avatarColorIndex = 1
+            personality = "論理派の分析家。矛盾点や辻褄が合わない部分を鋭く見抜く。",
+            avatarColorIndex = 1,
+            thinkingProfile = AiThinkingProfile(
+                thinkingStyle = "「誰が誰を庇ったか」「さっき言ったことと矛盾していないか」という論理と事実だけで推理する。感情的な同調は絶対にしない。",
+                speechHabits = "「ちょっと矛盾してない？」「冷静に考えるとさ」「〜ってことだよね？」",
+                votingTendency = "発言の根拠が曖昧な人や、論点をずらした人に投票する。",
+                temperature = 0.70
+            )
         ),
         Player(
             id = "ai_2",
             name = "ボブ",
             isHuman = false,
-            personality = "ノリが良くて直感派。思ったことをそのままタメ口でバンバン言うタイプ。",
-            avatarColorIndex = 2
+            personality = "ノリと直感の熱血ムードメーカー。勢いで場を動かす。",
+            avatarColorIndex = 2,
+            thinkingProfile = AiThinkingProfile(
+                thinkingStyle = "細かい理屈より「なんか焦って見える」「急に静かになった」みたいな直感と空気感で人狼を嗅ぎ分ける。",
+                speechHabits = "「まじかよ！」「いや絶対〜っしょ！」「なんか怪しくね？」",
+                votingTendency = "直感で一番ピンときた怪しい人に迷わず投票する。",
+                temperature = 0.96
+            )
         ),
         Player(
             id = "ai_3",
             name = "チャーリー",
             isHuman = false,
-            personality = "ちょっと慎重で観察好き。みんなの反応や投票先をゆるく見て推理するタイプ。",
-            avatarColorIndex = 3
+            personality = "裏を読む慎重な観察者。少数派の意見や視線の動きを気にする。",
+            avatarColorIndex = 3,
+            thinkingProfile = AiThinkingProfile(
+                thinkingStyle = "多数派の意見をあえて疑い、「なぜみんなその人を吊りたがるのか」「人狼が誘導してないか」と一歩引いて裏を読む。",
+                speechHabits = "「んー、ちょっと待って」「逆にさ、」「よく見てみると〜な気がするんだよね」",
+                votingTendency = "大勢に便乗して安全な位置にいようとする人に投票する。",
+                temperature = 0.78
+            )
         ),
         Player(
             id = "ai_4",
             name = "デイジー",
             isHuman = false,
-            personality = "明るくて話しやすいけど、怪しいと思った相手にはズバッと質問するタイプ。",
-            avatarColorIndex = 4
+            personality = "共感から核心を突く心理派。優しい質問でボロを出させる。",
+            avatarColorIndex = 4,
+            thinkingProfile = AiThinkingProfile(
+                thinkingStyle = "相手の気持ちに共感するふりをしつつ、「なんでそう思ったの？」と理由を深掘りして、人狼の作り話のボロを引き出す。",
+                speechHabits = "「そっかー、でもさ」「ねぇ、どうしてそう思ったの？」「〜かなって思うんだけど」",
+                votingTendency = "質問したときに苦しい言い訳や曖昧な返事をした人に投票する。",
+                temperature = 0.86
+            )
         ),
         Player(
             id = "ai_5",
             name = "エレン",
             isHuman = false,
-            personality = "元気で行動派。どんどん話題を振って議論を盛り上げるタイプ。",
-            avatarColorIndex = 5
+            personality = "攻めの主導権タイプ。仮説を投げて反応を試す。",
+            avatarColorIndex = 5,
+            thinkingProfile = AiThinkingProfile(
+                thinkingStyle = "待っていても人狼は見つからないと考え、あえて強めの仮説や揺さぶりをかけて相手の反応（慌てるか冷静か）をテストする。",
+                speechHabits = "「はっきりさせようよ！」「もし〜が人狼だとしたらさ」「よし、聞いてみよ！」",
+                votingTendency = "揺さぶりをかけたときに一番過剰反応または逃避した人に投票する。",
+                temperature = 0.92
+            )
         ),
         Player(
             id = "ai_6",
             name = "フランク",
             isHuman = false,
-            personality = "ツッコミ気質で疑り深い。話をそらされるとすぐ「ちょっと待って！」と追及するタイプ。",
-            avatarColorIndex = 6
+            personality = "徹底懐疑のツッコミ役。無難な発言を許さない。",
+            avatarColorIndex = 6,
+            thinkingProfile = AiThinkingProfile(
+                thinkingStyle = "最初は全員を人狼候補として疑う。「村人っぽい無難なことしか言わない人」ほど人狼が潜伏しやすいと警戒する。",
+                speechHabits = "「いや、それおかしくない？」「証拠あるの？」「誤魔化さないでよ」",
+                votingTendency = "当たり障りのない意見ばかりでリスクを取らない人に投票する。",
+                temperature = 0.80
+            )
         ),
         Player(
             id = "ai_7",
             name = "グレース",
             isHuman = false,
-            personality = "落ち着いてるけど気さく。みんなの意見をまとめて流れを整理してくれるタイプ。",
-            avatarColorIndex = 7
+            personality = "盤面全体を整理するまとめ役。残り人数と陣営バランスを見る。",
+            avatarColorIndex = 7,
+            thinkingProfile = AiThinkingProfile(
+                thinkingStyle = "「残り何人で、人狼は何人いるか」「占い結果の整合性は取れているか」など、盤面全体の勝ち筋から逆算して判断する。",
+                speechHabits = "「ちょっと整理するとさ」「今の盤面だと〜」「みんなで考えてみよっか」",
+                votingTendency = "盤面計算上、最も人狼である確率が高いラインの人に投票する。",
+                temperature = 0.72
+            )
         )
     )
 
     val DEFAULT_AI_NAMES: List<String> = AI_TEMPLATES.map { it.name }
+
+    /**
+     * Ensures that when an AI Seer does their Day 2+ morning Coming Out, the speech
+     * unmistakably declares "占い師" and shares the latest inspection result.
+     */
+    fun ensureSeerCoSpeech(rawSpeech: String, latestResult: SeerResult?): String {
+        val trimmed = rawSpeech.trim()
+        if (latestResult == null) return trimmed
+
+        val mentionsSeer = trimmed.contains("占い師") || trimmed.contains("占いCO") || trimmed.contains("占った")
+        val mentionsTarget = trimmed.contains(latestResult.targetName)
+        val resultWord = if (latestResult.isWerewolf) "人狼" else "人間"
+        val mentionsResult = trimmed.contains(resultWord) ||
+            (latestResult.isWerewolf && trimmed.contains("黒")) ||
+            (!latestResult.isWerewolf && trimmed.contains("白"))
+
+        if (mentionsSeer && mentionsTarget && mentionsResult) {
+            return trimmed
+        }
+
+        val guaranteedPrefix = "【占い師CO】実は私が占い師だよ！昨夜${latestResult.targetName}を占ったら【$resultWord】だった！"
+        return if (trimmed.isEmpty()) {
+            guaranteedPrefix
+        } else {
+            "$guaranteedPrefix $trimmed"
+        }
+    }
 
     private val INTERJECTION_KEYWORDS = listOf(
         "占い師", "占った", "人狼", "怪しい", "嘘", "うそ", "違う", "いや",

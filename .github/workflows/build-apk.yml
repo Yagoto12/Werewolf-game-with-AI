@@ -30,9 +30,9 @@ jobs:
       - name: Create Release and Upload APK
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.5.0
-          name: "v1.5.0 - 全画面プレイ＆人狼Online(zinro.net)観察修正"
-          body: "アプリ全画面（没入型フルスクリーン＆広々チャット/WebView）対応 / 人狼Online公式URL(https://zinro.net/)・WebView設定修正 (versionCode=6 / 上書き更新対応)"
+          tag_name: v1.6.0
+          name: "v1.6.0 - 2日目朝占い師必須CO＆AI別人格思考回路"
+          body: "AI占い師の2日目朝必須CO＆結果共有 / 7人のAIそれぞれの思考回路・口癖・投票基準・温度設定の完全差別化 (versionCode=7 / 上書き更新対応)"
           files: app/build/outputs/apk/debug/app-debug.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
