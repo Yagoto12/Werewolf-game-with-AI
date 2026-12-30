@@ -333,7 +333,7 @@ fun OnlineObserverScreen(
                         .verticalScroll(rememberScrollState())
                 ) {
                     Text(
-                        text = "人狼Online（zinro.net）などの観戦ログや会話を貼り付けると、Gemmaが特徴・COタイミング・推理のコツを抽出して次回に活かします。",
+                        text = "人狼Online（zinro.net）などの観戦ログや会話を貼り付けると、霊界での発言や雑談を自動で除外し、戦術と口調（言い回し）を抽出して次回に活かします。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

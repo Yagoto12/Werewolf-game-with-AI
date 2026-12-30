@@ -11,6 +11,10 @@ enum class Role(val displayName: String, val description: String) {
         displayName = "占い師",
         description = "夜に1人を占い、その人が人狼かどうかを知ることができます。2日目の朝に結果を共有すると効果的です。"
     ),
+    PSYCHIC(
+        displayName = "霊能者",
+        description = "前日に投票で追放された人が人狼か人間かを知ることができます。占い師の真偽を見抜く村の要です。"
+    ),
     VILLAGER(
         displayName = "村人",
         description = "議論と投票で人狼を見つけ出し、全員追放すれば村人陣営の勝利です。"
@@ -18,6 +22,17 @@ enum class Role(val displayName: String, val description: String) {
 
     val isWerewolfTeam: Boolean
         get() = this == WEREWOLF
+}
+
+enum class GameHostMode(val label: String, val description: String) {
+    PARENT_DEVICE(
+        label = "親機",
+        description = "親機（あなた）が進行役になり、議論開始や投票への切り替えを操作します。"
+    ),
+    FIRST_AI(
+        label = "AIの1人目",
+        description = "1人目のAIが司会進行役になり、自動で議論を回して投票へ進めます。"
+    )
 }
 
 enum class MultiplayerMode {
@@ -29,17 +44,22 @@ enum class MultiplayerMode {
 data class GameConfig(
     val totalPlayers: Int = 5,
     val werewolfCount: Int = 1,
-    val seerCount: Int = 1
+    val seerCount: Int = 1,
+    val psychicCount: Int = 0,
+    val hostMode: GameHostMode = GameHostMode.PARENT_DEVICE
 ) {
     val safeTotalPlayers: Int get() = totalPlayers.coerceIn(5, 8)
     val safeWerewolfCount: Int get() = werewolfCount.coerceIn(1, 2)
     val safeSeerCount: Int get() = seerCount.coerceIn(0, 1)
-    val villagerCount: Int get() = (safeTotalPlayers - safeWerewolfCount - safeSeerCount).coerceAtLeast(1)
+    val safePsychicCount: Int get() = psychicCount.coerceIn(0, 1)
+    val villagerCount: Int
+        get() = (safeTotalPlayers - safeWerewolfCount - safeSeerCount - safePsychicCount).coerceAtLeast(1)
 
     fun roleSummary(): String {
         val parts = mutableListOf<String>()
         parts.add("人狼 ${safeWerewolfCount}人")
         if (safeSeerCount > 0) parts.add("占い師 ${safeSeerCount}人")
+        if (safePsychicCount > 0) parts.add("霊能者 ${safePsychicCount}人")
         parts.add("村人 ${villagerCount}人")
         return parts.joinToString(" / ")
     }
@@ -113,6 +133,18 @@ data class SeerResult(
     }
 }
 
+data class PsychicResult(
+    val day: Int,
+    val targetId: String,
+    val targetName: String,
+    val isWerewolf: Boolean
+) {
+    fun formatShort(): String {
+        val label = if (isWerewolf) "人狼" else "人間"
+        return "${day}日目追放: $targetName → 【$label】"
+    }
+}
+
 data class SpeechPacing(
     val delayMs: Long,
     val isQuickInterjection: Boolean
@@ -123,7 +155,8 @@ enum class LogEntryType {
     SPEECH,
     VOTE,
     ELIMINATION,
-    SEER_RESULT
+    SEER_RESULT,
+    PSYCHIC_RESULT
 }
 
 data class GameLogEntry(
@@ -138,6 +171,7 @@ data class GameLogEntry(
 object WerewolfRoster {
     const val HOST_PLAYER_ID = "human"
     const val GUEST_PLAYER_ID = "guest"
+    const val FIRST_AI_ID = "ai_1"
 
     val AI_TEMPLATES = listOf(
         Player(
@@ -262,8 +296,44 @@ object WerewolfRoster {
         }
     }
 
+    /**
+     * Ensures that when an AI Psychic does their Day 2+ morning CO or report, the speech
+     * unmistakably shares the executed player's result (and "霊能" on initial CO).
+     */
+    fun ensurePsychicCoSpeech(
+        rawSpeech: String,
+        latestResult: PsychicResult?,
+        alreadyClaimed: Boolean
+    ): String {
+        val trimmed = rawSpeech.trim()
+        if (latestResult == null) return trimmed
+
+        val mentionsPsychic = alreadyClaimed ||
+            trimmed.contains("霊能") || trimmed.contains("霊媒")
+        val mentionsTarget = trimmed.contains(latestResult.targetName)
+        val resultWord = if (latestResult.isWerewolf) "人狼" else "人間"
+        val mentionsResult = trimmed.contains(resultWord) ||
+            (latestResult.isWerewolf && trimmed.contains("黒")) ||
+            (!latestResult.isWerewolf && trimmed.contains("白"))
+
+        if (mentionsPsychic && mentionsTarget && mentionsResult) {
+            return trimmed
+        }
+
+        val guaranteedPrefix = if (alreadyClaimed) {
+            "【霊能結果】昨日追放された${latestResult.targetName}は【$resultWord】だったよ！"
+        } else {
+            "【霊能CO】私が霊能者だよ！昨日追放された${latestResult.targetName}は【$resultWord】だったよ！"
+        }
+        return if (trimmed.isEmpty()) {
+            guaranteedPrefix
+        } else {
+            "$guaranteedPrefix $trimmed"
+        }
+    }
+
     private val INTERJECTION_KEYWORDS = listOf(
-        "占い師", "占った", "人狼", "怪しい", "嘘", "うそ", "違う", "いや",
+        "占い師", "占った", "霊能", "霊能者", "霊能CO", "人狼", "怪しい", "嘘", "うそ", "違う", "いや",
         "まじ", "マジ", "黒", "白", "CO", "？", "?"
     )
 
@@ -333,11 +403,16 @@ object WerewolfRoster {
         val indices = basePlayers.indices.shuffled(random)
         val werewolfIndices = indices.take(config.safeWerewolfCount).toSet()
         val seerIndices = indices.drop(config.safeWerewolfCount).take(config.safeSeerCount).toSet()
+        val psychicIndices = indices
+            .drop(config.safeWerewolfCount + config.safeSeerCount)
+            .take(config.safePsychicCount)
+            .toSet()
 
         return basePlayers.mapIndexed { index, player ->
             val role = when (index) {
                 in werewolfIndices -> Role.WEREWOLF
                 in seerIndices -> Role.SEER
+                in psychicIndices -> Role.PSYCHIC
                 else -> Role.VILLAGER
             }
             player.copy(role = role, isAlive = true)
@@ -405,6 +480,114 @@ object WerewolfRoster {
             SpeechPacing(
                 delayMs = random.nextLong(1000L, 3001L),
                 isQuickInterjection = false
+            )
+        }
+    }
+}
+
+/**
+ * Replaces pronoun-like human player names (e.g. "あなた") with neutral Japanese names inside
+ * LLM prompts so Gemma treats the human player as an equal suspect rather than the assistant/user
+ * pronoun boundary, and maps aliases seamlessly back to display names in outputs.
+ */
+class PromptAliasMapper private constructor(
+    private val idToPromptName: Map<String, String>,
+    private val aliasToRealName: List<Pair<String, String>>,
+    private val realToAlias: List<Pair<String, String>>
+) {
+    fun promptNameOf(player: Player): String {
+        return idToPromptName[player.id] ?: player.name
+    }
+
+    fun toPromptLogText(rawText: String, players: List<Player>): String {
+        if (realToAlias.isEmpty()) return rawText
+        var result = rawText
+        for ((real, alias) in realToAlias) {
+            if (real.isNotEmpty() && players.any { it.name == real }) {
+                result = result.replace(real, alias)
+            }
+        }
+        return result
+    }
+
+    fun toDisplayText(rawLlmText: String): String {
+        if (aliasToRealName.isEmpty()) return rawLlmText
+        var result = rawLlmText
+        for ((alias, real) in aliasToRealName) {
+            result = result.replace(alias, real)
+        }
+        return result
+    }
+
+    fun toDisplayTextStreaming(rawLlmText: String): String {
+        val converted = toDisplayText(rawLlmText)
+        if (aliasToRealName.isEmpty() || converted.isEmpty()) return converted
+        val maxHoldback = aliasToRealName.maxOf { it.first.length - 1 }.coerceAtLeast(0)
+        val checkLen = minOf(maxHoldback, converted.length)
+        for (len in checkLen downTo 1) {
+            val suffix = converted.takeLast(len)
+            if (aliasToRealName.any { (alias, _) -> alias.length > len && alias.startsWith(suffix) }) {
+                return converted.dropLast(len)
+            }
+        }
+        return converted
+    }
+
+    fun matchCandidate(reply: String, candidates: List<Player>): Player? {
+        if (reply.isBlank() || candidates.isEmpty()) return null
+        val trimmed = reply.trim()
+        val exactMatch = candidates.firstOrNull { candidate ->
+            val pName = promptNameOf(candidate)
+            trimmed == pName || trimmed == candidate.name
+        }
+        if (exactMatch != null) return exactMatch
+
+        val tokens = candidates.flatMap { candidate ->
+            val pName = promptNameOf(candidate)
+            if (pName != candidate.name) {
+                listOf(pName to candidate, candidate.name to candidate)
+            } else {
+                listOf(candidate.name to candidate)
+            }
+        }.sortedByDescending { it.first.length }
+
+        return tokens.firstOrNull { (name, _) ->
+            name.isNotEmpty() && reply.contains(name)
+        }?.second
+    }
+
+    companion object {
+        private val PRONOUN_LIKE_NAMES = setOf(
+            "あなた", "アナタ", "自分", "私", "わたし", "僕", "ぼく", "俺", "おれ",
+            "プレイヤー", "ユーザー", "主"
+        )
+        private val ALIAS_POOL = listOf(
+            "ユウト", "ソウタ", "ハルキ", "レン", "ミナト", "リク", "カイト", "ユイ"
+        )
+
+        fun create(players: List<Player>): PromptAliasMapper {
+            val usedNames = players.map { it.name.trim() }.toMutableSet()
+            val idToPrompt = mutableMapOf<String, String>()
+            val aliasToReal = mutableListOf<Pair<String, String>>()
+            val realToAlias = mutableListOf<Pair<String, String>>()
+
+            for (player in players) {
+                val trimmed = player.name.trim()
+                if (trimmed in PRONOUN_LIKE_NAMES) {
+                    val alias = ALIAS_POOL.firstOrNull { it !in usedNames } ?: "ケンタ"
+                    usedNames.add(alias)
+                    idToPrompt[player.id] = alias
+                    aliasToReal.add(alias to player.name)
+                    realToAlias.add(player.name to alias)
+                } else {
+                    idToPrompt[player.id] = player.name
+                }
+            }
+
+            return PromptAliasMapper(
+                idToPromptName = idToPrompt,
+                aliasToRealName = aliasToReal.sortedByDescending { it.first.length },
+                realToAlias = realToAlias.sortedByDescending { it.first.length }
             )
         }
     }

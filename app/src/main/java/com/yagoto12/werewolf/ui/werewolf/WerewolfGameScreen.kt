@@ -69,6 +69,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.yagoto12.werewolf.game.GameHostMode
 import com.yagoto12.werewolf.game.GameLogEntry
 import com.yagoto12.werewolf.game.GamePhase
 import com.yagoto12.werewolf.game.LogEntryType
@@ -100,6 +101,8 @@ fun WerewolfApp(
                 onUpdateTotalPlayers = { viewModel.updateTotalPlayers(it) },
                 onUpdateWerewolfCount = { viewModel.updateWerewolfCount(it) },
                 onUpdateSeerCount = { viewModel.updateSeerCount(it) },
+                onUpdatePsychicCount = { viewModel.updatePsychicCount(it) },
+                onUpdateHostMode = { viewModel.updateHostMode(it) },
                 onUpdateCpuName = { index, name -> viewModel.updateCpuName(index, name) },
                 onResetCpuNames = { viewModel.resetCpuNames() },
                 onSelectModel = { viewModel.selectModel(it) },
@@ -194,6 +197,7 @@ private fun WerewolfGameScreen(
                                 color = when (myRole) {
                                     Role.WEREWOLF -> MaterialTheme.colorScheme.error
                                     Role.SEER -> MaterialTheme.colorScheme.tertiary
+                                    Role.PSYCHIC -> MaterialTheme.colorScheme.secondary
                                     Role.VILLAGER -> MaterialTheme.colorScheme.primary
                                 }
                             )
@@ -215,7 +219,8 @@ private fun WerewolfGameScreen(
                     ) {
                         Icon(Icons.Rounded.HowToVote, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("投票へ", style = MaterialTheme.typography.labelMedium)
+                        val voteBtnLabel = if (uiState.config.hostMode == GameHostMode.FIRST_AI) "今すぐ投票" else "投票へ"
+                        Text(voteBtnLabel, style = MaterialTheme.typography.labelMedium)
                     }
                 }
             }
@@ -227,6 +232,8 @@ private fun WerewolfGameScreen(
                         myPlayer = uiState.myPlayer,
                         fellowWerewolves = uiState.fellowWerewolves,
                         isGuest = uiState.isGuest,
+                        hostMode = uiState.config.hostMode,
+                        hostName = uiState.gameHostName,
                         onBeginDiscussion = onBeginDiscussion
                     )
                 }
@@ -240,7 +247,11 @@ private fun WerewolfGameScreen(
                 }
 
                 else -> {
-                    PlayerStatusStrip(players = uiState.players, myPlayerId = myPlayerId)
+                    PlayerStatusStrip(
+                        players = uiState.players,
+                        myPlayerId = myPlayerId,
+                        hostPlayerId = uiState.gameHostPlayerId
+                    )
                     SecretInfoBanner(uiState = uiState)
                     HorizontalDivider()
 
@@ -401,7 +412,8 @@ private fun WerewolfGameScreen(
 private fun SecretInfoBanner(uiState: WerewolfUiState) {
     val fellows = uiState.fellowWerewolves
     val seerResults = uiState.mySeerResults
-    if (fellows.isEmpty() && seerResults.isEmpty()) return
+    val psychicResults = uiState.myPsychicResults
+    if (fellows.isEmpty() && seerResults.isEmpty() && psychicResults.isEmpty()) return
 
     Column(
         modifier = Modifier
@@ -437,6 +449,20 @@ private fun SecretInfoBanner(uiState: WerewolfUiState) {
                 )
             }
         }
+        if (psychicResults.isNotEmpty()) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.8f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "霊能記録: ${psychicResults.joinToString(" / ") { it.formatShort() }}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                )
+            }
+        }
     }
 }
 
@@ -445,27 +471,33 @@ private fun RoleRevealView(
     myPlayer: Player?,
     fellowWerewolves: List<Player>,
     isGuest: Boolean,
+    hostMode: GameHostMode,
+    hostName: String,
     onBeginDiscussion: () -> Unit
 ) {
     val role = myPlayer?.role ?: Role.VILLAGER
     val containerColor = when (role) {
         Role.WEREWOLF -> MaterialTheme.colorScheme.errorContainer
         Role.SEER -> MaterialTheme.colorScheme.tertiaryContainer
+        Role.PSYCHIC -> MaterialTheme.colorScheme.secondaryContainer
         Role.VILLAGER -> MaterialTheme.colorScheme.primaryContainer
     }
     val badgeColor = when (role) {
         Role.WEREWOLF -> MaterialTheme.colorScheme.error
         Role.SEER -> MaterialTheme.colorScheme.tertiary
+        Role.PSYCHIC -> MaterialTheme.colorScheme.secondary
         Role.VILLAGER -> MaterialTheme.colorScheme.primary
     }
     val iconColor = when (role) {
         Role.WEREWOLF -> MaterialTheme.colorScheme.onError
         Role.SEER -> MaterialTheme.colorScheme.onTertiary
+        Role.PSYCHIC -> MaterialTheme.colorScheme.onSecondary
         Role.VILLAGER -> MaterialTheme.colorScheme.onPrimary
     }
     val icon = when (role) {
         Role.WEREWOLF -> Icons.Rounded.NightlightRound
         Role.SEER -> Icons.Rounded.Visibility
+        Role.PSYCHIC -> Icons.Rounded.Psychology
         Role.VILLAGER -> Icons.Rounded.Person
     }
 
@@ -527,13 +559,23 @@ private fun RoleRevealView(
                         )
                     }
                 }
-                Spacer(modifier = Modifier.height(28.dp))
-                if (isGuest) {
+                Spacer(modifier = Modifier.height(22.dp))
+                if (hostMode == GameHostMode.FIRST_AI) {
                     Text(
-                        text = "親機が1日目の議論を開始するのを待っています…",
-                        style = MaterialTheme.typography.bodyMedium,
-                        textAlign = TextAlign.Center
+                        text = "ホスト（${hostName}）がまもなく議論を始めます…",
+                        style = MaterialTheme.typography.bodySmall,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(bottom = 10.dp)
                     )
+                }
+                if (isGuest) {
+                    if (hostMode != GameHostMode.FIRST_AI) {
+                        Text(
+                            text = "親機が1日目の議論を開始するのを待っています…",
+                            style = MaterialTheme.typography.bodyMedium,
+                            textAlign = TextAlign.Center
+                        )
+                    }
                 } else {
                     Button(
                         onClick = onBeginDiscussion,
@@ -542,8 +584,13 @@ private fun RoleRevealView(
                             .fillMaxWidth()
                             .height(56.dp)
                     ) {
+                        val buttonText = if (hostMode == GameHostMode.FIRST_AI) {
+                            "今すぐ1日目の議論を始める"
+                        } else {
+                            "1日目の自由議論を始める"
+                        }
                         Text(
-                            text = "1日目の自由議論を始める",
+                            text = buttonText,
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                         )
                     }
@@ -556,7 +603,8 @@ private fun RoleRevealView(
 @Composable
 private fun PlayerStatusStrip(
     players: List<Player>,
-    myPlayerId: String
+    myPlayerId: String,
+    hostPlayerId: String
 ) {
     LazyRow(
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
@@ -564,6 +612,7 @@ private fun PlayerStatusStrip(
     ) {
         items(players, key = { it.id }) { player ->
             val isMe = player.id == myPlayerId
+            val isHost = player.id == hostPlayerId
             Surface(
                 shape = RoundedCornerShape(16.dp),
                 color = if (player.isAlive) {
@@ -601,6 +650,20 @@ private fun PlayerStatusStrip(
                         text = if (player.isAlive) player.name else "${player.name}(脱落)",
                         style = MaterialTheme.typography.labelMedium
                     )
+                    if (isHost) {
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer
+                        ) {
+                            Text(
+                                text = "★ホスト",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -666,6 +729,32 @@ private fun GameLogList(
                                 text = entry.text,
                                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onTertiaryContainer
+                            )
+                        }
+                    }
+                }
+
+                LogEntryType.PSYCHIC_RESULT -> {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Psychology,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = entry.text,
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
                             )
                         }
                     }
@@ -900,6 +989,7 @@ private fun GameOverView(
                             color = when (player.role) {
                                 Role.WEREWOLF -> MaterialTheme.colorScheme.error
                                 Role.SEER -> MaterialTheme.colorScheme.tertiary
+                                Role.PSYCHIC -> MaterialTheme.colorScheme.secondary
                                 Role.VILLAGER -> MaterialTheme.colorScheme.primary
                             }
                         )
@@ -939,9 +1029,16 @@ private fun GameOverView(
                             }
                         } else {
                             Text(
-                                text = uiState.latestGameLesson ?: "戦績データを記録しました。",
+                                text = "戦術: ${uiState.latestGameLesson ?: "戦績データを記録しました。"}",
                                 style = MaterialTheme.typography.bodySmall
                             )
+                            uiState.latestGameTone?.let { tone ->
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "口調: $tone",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
                         }
                     }
                 }

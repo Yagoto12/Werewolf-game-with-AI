@@ -238,4 +238,204 @@ class WerewolfRosterTest {
         val alreadyExplicit = "実は占い師だよ！ボブを占ったら人狼だった！"
         assertEquals(alreadyExplicit, WerewolfRoster.ensureSeerCoSpeech(alreadyExplicit, wolfResult))
     }
+
+    @Test
+    fun psychicRoleAssignmentSummaryWinnerAndCoSpeechWork() {
+        for (total in 5..8) {
+            for (wolves in 1..2) {
+                for (seers in 0..1) {
+                    val config = GameConfig(
+                        totalPlayers = total,
+                        werewolfCount = wolves,
+                        seerCount = seers,
+                        psychicCount = 1,
+                        hostMode = GameHostMode.FIRST_AI
+                    )
+                    val players = WerewolfRoster.createPlayers(config, WerewolfRoster.DEFAULT_AI_NAMES, Random(total * 31 + wolves * 7 + seers))
+                    assertEquals(total, players.size)
+                    assertEquals(wolves, players.count { it.role == Role.WEREWOLF })
+                    assertEquals(seers, players.count { it.role == Role.SEER })
+                    assertEquals(1, players.count { it.role == Role.PSYCHIC })
+                    assertEquals(total - wolves - seers - 1, players.count { it.role == Role.VILLAGER })
+                    assertTrue(config.roleSummary().contains("霊能者 1人"))
+                }
+            }
+        }
+
+        val players = WerewolfRoster.createPlayers(
+            config = GameConfig(totalPlayers = 5, werewolfCount = 1, seerCount = 0, psychicCount = 1),
+            random = Random(3)
+        )
+        val onlyWolfAndPsychic = players.map { p ->
+            if (p.role == Role.VILLAGER) p.copy(isAlive = false) else p
+        }
+        assertEquals(Winner.WEREWOLF, WerewolfRoster.checkWinner(onlyWolfAndPsychic))
+
+        val result = PsychicResult(day = 1, targetId = "ai_2", targetName = "ボブ", isWerewolf = true)
+        val fixed = WerewolfRoster.ensurePsychicCoSpeech("誰が怪しいかな？", result, alreadyClaimed = false)
+        assertTrue(fixed.contains("霊能"))
+        assertTrue(fixed.contains("ボブ"))
+        assertTrue(fixed.contains("人狼"))
+    }
+
+    @Test
+    fun knowledgeDatasetIncludesAllFourSourcesAndRoleSpecificGuidance() {
+        val urls = WerewolfKnowledgeDataset.SOURCES.map { it.url }
+        assertEquals(4, urls.size)
+        assertTrue(urls.contains("https://jinrodou.com/novice-knowledge/"))
+        assertTrue(urls.contains("https://jinrodou.com/psychic/#toc6"))
+        assertTrue(urls.contains("https://jinrodou.com/fortune-teller/"))
+        assertTrue(urls.contains("https://jinrodou.com/wol/"))
+
+        assertTrue(WerewolfKnowledgeDataset.buildPromptKnowledge(Role.PSYCHIC).contains("霊能ローラー"))
+        assertTrue(WerewolfKnowledgeDataset.buildPromptKnowledge(Role.SEER).contains("対抗CO"))
+        assertTrue(WerewolfKnowledgeDataset.buildPromptKnowledge(Role.WEREWOLF).contains("身内切り"))
+        assertTrue(WerewolfKnowledgeDataset.buildPromptKnowledge(Role.VILLAGER).contains("残り吊り回数"))
+    }
+
+    @Test
+    fun learningFilterRemovesSpiritWorldAndSmallTalkButKeepsReasoning() {
+        val raw = """
+            アリス: よろしく！
+            ボブ: お疲れ様です
+            チャーリー: 草
+            デイジー: はい
+            アリス: 占いCOするよ、ボブは黒だった！
+            霊界チャット
+            エレン: 霊界から見てると本当の人狼はフランクだね
+            グレース: さっきの投票めっちゃ面白かったね
+            2日目 昼の議論
+            死んだ人: 私はもう脱落してるけど怪しいのはアリス
+            フランク: ボブの霊能結果が白だったからアリスは偽確定じゃない？
+        """.trimIndent()
+
+        val filtered = AiLearningLogic.filterTextForLearning(raw, deadPlayerNames = setOf("死んだ人"))
+        assertFalse(filtered.contains("よろしく"))
+        assertFalse(filtered.contains("お疲れ"))
+        assertFalse(filtered.contains("草"))
+        assertFalse(filtered.contains("霊界"))
+        assertFalse(filtered.contains("面白かった"))
+        assertFalse(filtered.contains("死んだ人"))
+        assertTrue(filtered.contains("占いCOするよ、ボブは黒だった！"))
+        assertTrue(filtered.contains("霊能結果が白だったからアリスは偽確定"))
+    }
+
+    @Test
+    fun toneAndTacticParsingPersistenceAndMergeWork() {
+        val parsed = AiLearningLogic.parseTacticAndTone(
+            """
+            戦術: 霊能結果が白なら黒出しした占い師を先に詰める。
+            口調: 「そこ矛盾してない？」と短く切り返すタメ口。
+            """.trimIndent()
+        )
+        assertEquals("霊能結果が白なら黒出しした占い師を先に詰める。", parsed.tactic)
+        assertEquals("「そこ矛盾してない？」と短く切り返すタメ口。", parsed.tone)
+
+        var host = AiLearningSnapshot()
+        host = AiLearningLogic.recordMatch(host, Winner.VILLAGERS, parsed.tactic, parsed.tone)
+        var guest = AiLearningSnapshot()
+        guest = AiLearningLogic.addOnlineLesson(guest, "対抗COの矛盾を見る", "テンポよく問い詰める口調")
+
+        val merged = AiLearningLogic.merge(host, guest)
+        assertEquals(2, merged.lessons.size)
+        assertEquals(2, merged.toneStyles.size)
+        assertTrue(merged.toneStyles.any { it.startsWith("[オンライン観察]") })
+
+        val json = AiLearningLogic.toJsonString(merged)
+        val restored = AiLearningLogic.fromJsonString(json)
+        assertEquals(merged.lessons, restored.lessons)
+        assertEquals(merged.toneStyles, restored.toneStyles)
+        assertEquals(merged.lastToneStyle, restored.lastToneStyle)
+
+        val prompt = restored.buildPromptSection(Role.PSYCHIC)
+        assertTrue(prompt.contains("口調"))
+        assertTrue(prompt.contains("戦術"))
+    }
+
+    @Test
+    fun repetitionDetectorCatchesIntraTurnLoopsAndCrossTurnParrots() {
+        val sentenceLoop = "ボブが怪しいと思うんだよね。ボブが怪しいと思うんだよね。"
+        val res1 = RepetitionDetector.detectIntraTurnLoop(sentenceLoop)
+        assertTrue(res1.isLooping)
+        assertEquals("ボブが怪しいと思うんだよね。", res1.cleanText)
+
+        val phraseLoop = "やばいやばいやばいやばい"
+        val res2 = RepetitionDetector.detectIntraTurnLoop(phraseLoop)
+        assertTrue(res2.isLooping)
+        assertEquals("やばい", res2.cleanText)
+
+        val normal = "冷静に考えるとさ、アリスとボブの発言に矛盾があると思うんだよね。"
+        assertFalse(RepetitionDetector.detectIntraTurnLoop(normal).isLooping)
+
+        assertTrue(
+            RepetitionDetector.isCrossTurnRepetition(
+                candidate = "アリスが怪しいと思うんだよね！",
+                recentOwnSpeeches = listOf("アリスが怪しいと思うんだよね。"),
+                recentVillageSpeeches = emptyList()
+            )
+        )
+        assertFalse(
+            RepetitionDetector.isCrossTurnRepetition(
+                candidate = "チャーリーの投票理由を聞いてみようよ。",
+                recentOwnSpeeches = listOf("アリスが怪しいと思うんだよね。"),
+                recentVillageSpeeches = listOf("ボブは霊能結果待ちかな。")
+            )
+        )
+    }
+
+    @Test
+    fun promptAliasMapperReplacesPronounNameWithoutCollisionAndMasksStreamingPrefix() {
+        val players = listOf(
+            Player(WerewolfRoster.HOST_PLAYER_ID, "あなた", true, "", Role.VILLAGER, true),
+            Player("ai_1", "ユウト", false, "", Role.SEER, true),
+            Player("ai_2", "ボブ", false, "", Role.WEREWOLF, true)
+        )
+        val mapper = PromptAliasMapper.create(players)
+        val humanAlias = mapper.promptNameOf(players[0])
+        assertNotEquals("あなた", humanAlias)
+        assertNotEquals("ユウト", humanAlias) // avoids colliding with existing CPU name
+
+        val logInPrompt = mapper.toPromptLogText("あなたは少し静かだね", players)
+        assertTrue(logInPrompt.contains(humanAlias))
+        assertFalse(logInPrompt.contains("あなた"))
+
+        assertEquals("あなたが怪しいと思う！", mapper.toDisplayText("${humanAlias}が怪しいと思う！"))
+
+        // Streaming holdback hides partial alias prefix until completed
+        val partialPrefix = humanAlias.take(1)
+        assertEquals("やっぱり", mapper.toDisplayTextStreaming("やっぱり$partialPrefix"))
+
+        val matched = mapper.matchCandidate(humanAlias, players)
+        assertEquals(WerewolfRoster.HOST_PLAYER_ID, matched?.id)
+    }
+
+    @Test
+    fun multiplayerCodecEncodesPsychicHostModeAndMasksPsychicDuringGame() {
+        val players = listOf(
+            Player(WerewolfRoster.HOST_PLAYER_ID, "親", true, "", Role.PSYCHIC, true),
+            Player(WerewolfRoster.GUEST_PLAYER_ID, "子", true, "", Role.VILLAGER, true),
+            Player("ai_1", "アリス", false, "", Role.WEREWOLF, true)
+        )
+        val masked = MultiplayerCodec.maskPlayersForGuest(players, GamePhase.DAY_DISCUSSION)
+        assertEquals(Role.VILLAGER, masked.first { it.id == WerewolfRoster.HOST_PLAYER_ID }.role)
+
+        val revealed = MultiplayerCodec.maskPlayersForGuest(players, GamePhase.GAME_OVER)
+        assertEquals(Role.PSYCHIC, revealed.first { it.id == WerewolfRoster.HOST_PLAYER_ID }.role)
+
+        val encoded = MultiplayerCodec.encodeGuestState(
+            com.yagoto12.werewolf.net.GuestSyncState(
+                config = GameConfig(totalPlayers = 6, werewolfCount = 1, seerCount = 1, psychicCount = 1, hostMode = GameHostMode.FIRST_AI),
+                phase = GamePhase.DAY_DISCUSSION,
+                players = players,
+                guestPsychicResults = listOf(PsychicResult(day = 1, targetId = "ai_1", targetName = "アリス", isWerewolf = true)),
+                latestGameTone = "短くツッコむ口調"
+            )
+        )
+        val decoded = MultiplayerCodec.decodeGuestState(encoded)
+        assertEquals(1, decoded.config.safePsychicCount)
+        assertEquals(GameHostMode.FIRST_AI, decoded.config.hostMode)
+        assertEquals(1, decoded.guestPsychicResults.size)
+        assertEquals("アリス", decoded.guestPsychicResults.first().targetName)
+        assertEquals("短くツッコむ口調", decoded.latestGameTone)
+    }
 }

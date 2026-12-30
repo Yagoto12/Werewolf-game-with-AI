@@ -3,11 +3,13 @@ package com.yagoto12.werewolf.net
 import com.yagoto12.werewolf.game.AiLearningLogic
 import com.yagoto12.werewolf.game.AiLearningSnapshot
 import com.yagoto12.werewolf.game.GameConfig
+import com.yagoto12.werewolf.game.GameHostMode
 import com.yagoto12.werewolf.game.GameLogEntry
 import com.yagoto12.werewolf.game.GamePhase
 import com.yagoto12.werewolf.game.LogEntryType
 import com.yagoto12.werewolf.game.NightSubPhase
 import com.yagoto12.werewolf.game.Player
+import com.yagoto12.werewolf.game.PsychicResult
 import com.yagoto12.werewolf.game.Role
 import com.yagoto12.werewolf.game.SeerResult
 import com.yagoto12.werewolf.game.WerewolfRoster
@@ -32,6 +34,7 @@ data class GuestSyncState(
     val players: List<Player> = emptyList(),
     val logs: List<GameLogEntry> = emptyList(),
     val guestSeerResults: List<SeerResult> = emptyList(),
+    val guestPsychicResults: List<PsychicResult> = emptyList(),
     val isAiThinking: Boolean = false,
     val activeSpeakerName: String? = null,
     val guestHasVoted: Boolean = false,
@@ -39,6 +42,7 @@ data class GuestSyncState(
     val winner: Winner? = null,
     val isLearning: Boolean = false,
     val latestGameLesson: String? = null,
+    val latestGameTone: String? = null,
     val mergedLearning: AiLearningSnapshot = AiLearningSnapshot()
 )
 
@@ -89,6 +93,8 @@ object MultiplayerCodec {
             put("totalPlayers", state.config.safeTotalPlayers)
             put("werewolfCount", state.config.safeWerewolfCount)
             put("seerCount", state.config.safeSeerCount)
+            put("psychicCount", state.config.safePsychicCount)
+            put("hostMode", state.config.hostMode.name)
             put("phase", state.phase.name)
             put("nightSubPhase", state.nightSubPhase.name)
             put("day", state.day)
@@ -99,6 +105,7 @@ object MultiplayerCodec {
             put("winner", state.winner?.name ?: "")
             put("isLearning", state.isLearning)
             put("latestGameLesson", state.latestGameLesson ?: "")
+            put("latestGameTone", state.latestGameTone ?: "")
             put("mergedLearning", AiLearningLogic.toJsonString(state.mergedLearning))
 
             put("players", JSONArray().apply {
@@ -114,7 +121,6 @@ object MultiplayerCodec {
                 }
             })
 
-            // Filter out host-only SEER_RESULT entries before sending to Guest
             put("logs", JSONArray().apply {
                 state.logs.forEach { entry ->
                     put(JSONObject().apply {
@@ -138,14 +144,29 @@ object MultiplayerCodec {
                     })
                 }
             })
+
+            put("guestPsychicResults", JSONArray().apply {
+                state.guestPsychicResults.forEach { r ->
+                    put(JSONObject().apply {
+                        put("day", r.day)
+                        put("targetId", r.targetId)
+                        put("targetName", r.targetName)
+                        put("isWerewolf", r.isWerewolf)
+                    })
+                }
+            })
         }
     }
 
     fun decodeGuestState(obj: JSONObject): GuestSyncState {
+        val hostMode = runCatching { GameHostMode.valueOf(obj.optString("hostMode")) }
+            .getOrDefault(GameHostMode.PARENT_DEVICE)
         val config = GameConfig(
             totalPlayers = obj.optInt("totalPlayers", 5),
             werewolfCount = obj.optInt("werewolfCount", 1),
-            seerCount = obj.optInt("seerCount", 1)
+            seerCount = obj.optInt("seerCount", 1),
+            psychicCount = obj.optInt("psychicCount", 0),
+            hostMode = hostMode
         )
         val phase = runCatching { GamePhase.valueOf(obj.optString("phase")) }
             .getOrDefault(GamePhase.START)
@@ -206,6 +227,21 @@ object MultiplayerCodec {
             }
         }
 
+        val psychicArr = obj.optJSONArray("guestPsychicResults") ?: JSONArray()
+        val psychicResults = buildList {
+            for (i in 0 until psychicArr.length()) {
+                val r = psychicArr.optJSONObject(i) ?: continue
+                add(
+                    PsychicResult(
+                        day = r.optInt("day", 1),
+                        targetId = r.optString("targetId"),
+                        targetName = r.optString("targetName"),
+                        isWerewolf = r.optBoolean("isWerewolf", false)
+                    )
+                )
+            }
+        }
+
         return GuestSyncState(
             config = config,
             phase = phase,
@@ -214,6 +250,7 @@ object MultiplayerCodec {
             players = players,
             logs = logs,
             guestSeerResults = seerResults,
+            guestPsychicResults = psychicResults,
             isAiThinking = obj.optBoolean("isAiThinking", false),
             activeSpeakerName = obj.optString("activeSpeakerName").takeIf { it.isNotBlank() },
             guestHasVoted = obj.optBoolean("guestHasVoted", false),
@@ -221,6 +258,7 @@ object MultiplayerCodec {
             winner = winner,
             isLearning = obj.optBoolean("isLearning", false),
             latestGameLesson = obj.optString("latestGameLesson").takeIf { it.isNotBlank() },
+            latestGameTone = obj.optString("latestGameTone").takeIf { it.isNotBlank() },
             mergedLearning = AiLearningLogic.fromJsonString(obj.optString("mergedLearning"))
         )
     }

@@ -73,6 +73,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.yagoto12.werewolf.game.AiLearningSnapshot
 import com.yagoto12.werewolf.game.GameConfig
+import com.yagoto12.werewolf.game.GameHostMode
 import com.yagoto12.werewolf.game.MultiplayerMode
 import com.yagoto12.werewolf.game.WerewolfRoster
 import com.yagoto12.werewolf.game.WerewolfUiState
@@ -119,6 +120,8 @@ fun WerewolfStartScreen(
     onUpdateTotalPlayers: (Int) -> Unit,
     onUpdateWerewolfCount: (Int) -> Unit,
     onUpdateSeerCount: (Int) -> Unit,
+    onUpdatePsychicCount: (Int) -> Unit,
+    onUpdateHostMode: (GameHostMode) -> Unit,
     onUpdateCpuName: (Int, String) -> Unit,
     onResetCpuNames: () -> Unit,
     onSelectModel: (GemmaModelVariant) -> Unit,
@@ -320,7 +323,9 @@ fun WerewolfStartScreen(
                     config = config,
                     onUpdateTotalPlayers = onUpdateTotalPlayers,
                     onUpdateWerewolfCount = onUpdateWerewolfCount,
-                    onUpdateSeerCount = onUpdateSeerCount
+                    onUpdateSeerCount = onUpdateSeerCount,
+                    onUpdatePsychicCount = onUpdatePsychicCount,
+                    onUpdateHostMode = onUpdateHostMode
                 )
 
                 Spacer(modifier = Modifier.height(14.dp))
@@ -411,6 +416,20 @@ fun WerewolfStartScreen(
                                             text = name,
                                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium)
                                         )
+                                        if (idx == 0 && config.hostMode == GameHostMode.FIRST_AI) {
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Surface(
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = MaterialTheme.colorScheme.primaryContainer
+                                            ) {
+                                                Text(
+                                                    text = "ホスト",
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                                )
+                                            }
+                                        }
                                         Spacer(modifier = Modifier.width(4.dp))
                                         Icon(
                                             imageVector = Icons.Rounded.Edit,
@@ -702,7 +721,9 @@ private fun GameSettingsCard(
     config: GameConfig,
     onUpdateTotalPlayers: (Int) -> Unit,
     onUpdateWerewolfCount: (Int) -> Unit,
-    onUpdateSeerCount: (Int) -> Unit
+    onUpdateSeerCount: (Int) -> Unit,
+    onUpdatePsychicCount: (Int) -> Unit,
+    onUpdateHostMode: (GameHostMode) -> Unit
 ) {
     Card(
         shape = RoundedCornerShape(28.dp),
@@ -788,6 +809,54 @@ private fun GameSettingsCard(
                     }
                 }
             }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "霊能者",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(0, 1).forEach { count ->
+                            FilterChip(
+                                selected = config.safePsychicCount == count,
+                                onClick = { onUpdatePsychicCount(count) },
+                                label = { Text("${count}人") }
+                            )
+                        }
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "ホスト（進行役）",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        GameHostMode.entries.forEach { mode ->
+                            FilterChip(
+                                selected = config.hostMode == mode,
+                                onClick = { onUpdateHostMode(mode) },
+                                label = { Text(mode.label, style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = config.hostMode.description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }
@@ -831,7 +900,7 @@ private fun AiLearningCard(
                         color = MaterialTheme.colorScheme.onTertiaryContainer
                     )
                 }
-                if (learning.totalGames > 0 || learning.lessons.isNotEmpty()) {
+                if (learning.totalGames > 0 || learning.lessons.isNotEmpty() || learning.toneStyles.isNotEmpty()) {
                     IconButton(onClick = onResetLearning, modifier = Modifier.size(32.dp)) {
                         Icon(
                             imageVector = Icons.Rounded.DeleteOutline,
@@ -844,23 +913,44 @@ private fun AiLearningCard(
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            if (learning.totalGames == 0 && learning.lessons.isEmpty()) {
-                Text(
-                    text = "初期知識：占い師の2日目朝CO・人狼の稀な占い師騙りを習得済み。対戦やオンライン観察でさらに学習します。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f)
-                )
-            } else {
+            Text(
+                text = "初期知識：人狼道（初心者心得・占い師・霊能者・人狼）データセット習得済み。雑談・霊界発言を除き、戦術と口調を学習します。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f)
+            )
+
+            if (learning.totalGames > 0 || learning.lessons.isNotEmpty() || learning.toneStyles.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = "村人陣営 ${learning.villagerWins}勝 / 人狼陣営 ${learning.werewolfWins}勝",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onTertiaryContainer
                 )
                 if (learning.lessons.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "学んだ戦術",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onTertiaryContainer
+                    )
                     learning.lessons.take(2).forEach { lesson ->
                         Text(
                             text = "・$lesson",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.9f)
+                        )
+                    }
+                }
+                if (learning.toneStyles.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "学んだ口調",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onTertiaryContainer
+                    )
+                    learning.toneStyles.take(2).forEach { tone ->
+                        Text(
+                            text = "・$tone",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.9f)
                         )
