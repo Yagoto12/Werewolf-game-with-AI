@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -72,6 +73,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.yagoto12.werewolf.game.AiLearningSnapshot
+import com.yagoto12.werewolf.game.ConnectionTransportMode
 import com.yagoto12.werewolf.game.GameConfig
 import com.yagoto12.werewolf.game.GameHostMode
 import com.yagoto12.werewolf.game.MultiplayerMode
@@ -80,6 +82,7 @@ import com.yagoto12.werewolf.game.WerewolfUiState
 import com.yagoto12.werewolf.llm.DeviceRamTier
 import com.yagoto12.werewolf.llm.GemmaModelConfig
 import com.yagoto12.werewolf.llm.GemmaModelVariant
+import com.yagoto12.werewolf.net.WifiDirectPeer
 import com.yagoto12.werewolf.ui.chat.LlmBackendType
 import com.yagoto12.werewolf.ui.chat.ModelStatus
 import kotlin.math.PI
@@ -113,6 +116,9 @@ fun WerewolfStartScreen(
     onSelectSoloMode: () -> Unit,
     onStartHostMode: () -> Unit,
     onStartGuestMode: () -> Unit,
+    onSelectTransportMode: (ConnectionTransportMode) -> Unit,
+    onConnectWifiDirectPeer: (WifiDirectPeer) -> Unit,
+    onRefreshWifiDirectPeers: () -> Unit,
     onConnectHostManual: (String) -> Unit,
     onDisconnectMultiplayer: () -> Unit,
     onOpenOnlineObserver: () -> Unit,
@@ -269,8 +275,12 @@ fun WerewolfStartScreen(
                 onSelectSoloMode = onSelectSoloMode,
                 onStartHostMode = onStartHostMode,
                 onStartGuestMode = onStartGuestMode,
+                onSelectTransportMode = onSelectTransportMode,
+                onConnectWifiDirectPeer = onConnectWifiDirectPeer,
+                onRefreshWifiDirectPeers = onRefreshWifiDirectPeers,
                 onConnectHostManual = onConnectHostManual,
                 onDisconnectMultiplayer = onDisconnectMultiplayer,
+                onUpdateMyPlayerName = onUpdateMyPlayerName,
                 onEditMyName = {
                     myNameDraft = uiState.myPlayerName
                     editingMyName = true
@@ -301,13 +311,14 @@ fun WerewolfStartScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    val humanCount = uiState.connectedHumanCount
                     RulePillCard(
                         icon = Icons.Rounded.Groups,
                         title = "${config.safeTotalPlayers}人村",
                         subtitle = if (uiState.isHostMultiplayer) {
-                            "2人 + CPU ${config.safeTotalPlayers - 2}人"
+                            "${humanCount}人 + CPU ${config.safeTotalPlayers - humanCount}人"
                         } else {
-                            "あなた + CPU ${config.safeTotalPlayers - 1}人"
+                            "${uiState.myPlayerName} + CPU ${config.safeTotalPlayers - 1}人"
                         },
                         modifier = Modifier.weight(1f)
                     )
@@ -372,7 +383,7 @@ fun WerewolfStartScreen(
                         val aiNames = WerewolfRoster.previewAiNames(
                             totalPlayers = config.safeTotalPlayers,
                             customNames = uiState.customCpuNames,
-                            includeGuest = uiState.isHostMultiplayer
+                            guestCount = (uiState.connectedHumanCount - 1).coerceAtLeast(0)
                         )
                         val badgeColors = listOf(
                             MaterialTheme.colorScheme.primaryContainer,
@@ -505,8 +516,8 @@ fun WerewolfStartScreen(
                     Spacer(modifier = Modifier.width(10.dp))
                     val ctaText = when {
                         !isModelReady -> "AIモデルの準備が必要です"
-                        uiState.isHostMultiplayer && !uiState.isGuestConnected -> "子機のタッチ接続を待っています"
-                        uiState.isHostMultiplayer -> "2人＋AIで人狼を始める"
+                        uiState.isHostMultiplayer && !uiState.isGuestConnected -> "子機の参加を待っています"
+                        uiState.isHostMultiplayer -> "${uiState.connectedHumanCount}人＋AIで人狼を始める"
                         else -> "${config.safeTotalPlayers}人で人狼を始める"
                     }
                     Text(
@@ -529,8 +540,12 @@ private fun ModeAndNfcCard(
     onSelectSoloMode: () -> Unit,
     onStartHostMode: () -> Unit,
     onStartGuestMode: () -> Unit,
+    onSelectTransportMode: (ConnectionTransportMode) -> Unit,
+    onConnectWifiDirectPeer: (WifiDirectPeer) -> Unit,
+    onRefreshWifiDirectPeers: () -> Unit,
     onConnectHostManual: (String) -> Unit,
     onDisconnectMultiplayer: () -> Unit,
+    onUpdateMyPlayerName: (String) -> Unit,
     onEditMyName: () -> Unit
 ) {
     Card(
@@ -555,27 +570,40 @@ private fun ModeAndNfcCard(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "プレイモード",
+                        text = "プレイモード・名前",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                     )
                 }
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable(onClick = onEditMyName)
+                TextButton(
+                    onClick = onEditMyName,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Rounded.Person, contentDescription = null, modifier = Modifier.size(14.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(uiState.myPlayerName, style = MaterialTheme.typography.labelSmall)
-                    }
+                    Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(14.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("ポップアップ編集", style = MaterialTheme.typography.labelSmall)
                 }
             }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Prominent inline player name field so every player can distinguish themselves from "あなた"
+            OutlinedTextField(
+                value = uiState.myPlayerName,
+                onValueChange = { onUpdateMyPlayerName(it.take(12)) },
+                singleLine = true,
+                label = { Text("あなたの名前（最大12文字）") },
+                placeholder = { Text("あなた") },
+                leadingIcon = {
+                    Icon(Icons.Rounded.Person, contentDescription = null, modifier = Modifier.size(18.dp))
+                },
+                supportingText = {
+                    Text(
+                        "※初期値は「あなた」です。同じ名前でも自動で「あなた2」等に区別されますが、ここで変更できます。",
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
 
             if (!uiState.canHostOrSolo) {
                 Spacer(modifier = Modifier.height(6.dp))
@@ -585,7 +613,7 @@ private fun ModeAndNfcCard(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "この端末はメモリ不足（${GemmaModelConfig.formatRamGb(uiState.totalRamBytes)}）のため、子機専用です。親機にNFCでタッチして参加してね！",
+                        text = "この端末はメモリ不足（${GemmaModelConfig.formatRamGb(uiState.totalRamBytes)}）のため、子機専用です。親機に接続して参加してね！",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSecondaryContainer,
                         modifier = Modifier.padding(10.dp)
@@ -613,8 +641,8 @@ private fun ModeAndNfcCard(
                     leadingIcon = {
                         Icon(Icons.Rounded.WifiTethering, contentDescription = null, modifier = Modifier.size(16.dp))
                     },
-                    label = { Text("親機") },
-                    modifier = Modifier.weight(1f)
+                    label = { Text("親機(最大4人)") },
+                    modifier = Modifier.weight(1.1f)
                 )
                 FilterChip(
                     selected = uiState.multiplayerMode == MultiplayerMode.GUEST,
@@ -627,9 +655,40 @@ private fun ModeAndNfcCard(
                 )
             }
 
-            // Host / Guest NameDrop NFC Pairing Panel
+            // Host / Guest Transport Selection & Pairing Panel
             if (uiState.multiplayerMode == MultiplayerMode.HOST || uiState.multiplayerMode == MultiplayerMode.GUEST) {
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = "接続方式",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = uiState.connectionTransportMode == ConnectionTransportMode.WIFI_LAN,
+                        onClick = { onSelectTransportMode(ConnectionTransportMode.WIFI_LAN) },
+                        leadingIcon = {
+                            Icon(Icons.Rounded.Wifi, contentDescription = null, modifier = Modifier.size(16.dp))
+                        },
+                        label = { Text("Wi-Fi") },
+                        modifier = Modifier.weight(1f)
+                    )
+                    FilterChip(
+                        selected = uiState.connectionTransportMode == ConnectionTransportMode.WIFI_DIRECT,
+                        onClick = { onSelectTransportMode(ConnectionTransportMode.WIFI_DIRECT) },
+                        leadingIcon = {
+                            Icon(Icons.Rounded.WifiTethering, contentDescription = null, modifier = Modifier.size(16.dp))
+                        },
+                        label = { Text("Wi-Fi Direct") },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
                 Surface(
                     shape = RoundedCornerShape(22.dp),
                     color = if (uiState.isGuestConnected) {
@@ -654,7 +713,11 @@ private fun ModeAndNfcCard(
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Nfc,
+                                    imageVector = if (uiState.connectionTransportMode == ConnectionTransportMode.WIFI_DIRECT) {
+                                        Icons.Rounded.WifiTethering
+                                    } else {
+                                        Icons.Rounded.Nfc
+                                    },
                                     contentDescription = null,
                                     tint = if (uiState.isGuestConnected) {
                                         MaterialTheme.colorScheme.onPrimary
@@ -668,7 +731,7 @@ private fun ModeAndNfcCard(
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
                             text = uiState.connectionStatusMessage ?: if (uiState.isHostMultiplayer) {
-                                "子機を背面にタッチしてね！"
+                                "子機を背面にタッチしてね！（最大4人）"
                             } else {
                                 "親機を背面にタッチしてね！"
                             },
@@ -676,13 +739,83 @@ private fun ModeAndNfcCard(
                             textAlign = TextAlign.Center
                         )
 
-                        if (uiState.isHostMultiplayer && !uiState.isGuestConnected && uiState.hostAddressText != null) {
-                            Spacer(modifier = Modifier.height(8.dp))
+                        // Connected human roster summary (Host shows 1..4 players)
+                        if (uiState.isHostMultiplayer) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            val hostLabel = uiState.myPlayerName.ifBlank { "あなた" }
+                            val guestLabels = uiState.connectedGuestNames
+                            val rosterText = buildString {
+                                append("参加中 (${1 + guestLabels.size}/${WerewolfRoster.MAX_HUMAN_PLAYERS}人): ")
+                                append(hostLabel)
+                                if (guestLabels.isNotEmpty()) {
+                                    append(", ")
+                                    append(guestLabels.joinToString(", "))
+                                }
+                            }
+                            Text(
+                                text = rosterText,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+
+                        if (uiState.isHostMultiplayer && uiState.hostAddressText != null &&
+                            uiState.connectedGuestNames.size < WerewolfRoster.MAX_HUMAN_PLAYERS - 1
+                        ) {
+                            Spacer(modifier = Modifier.height(6.dp))
                             Text(
                                 text = "手動接続用: ${uiState.hostAddressText}",
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.primary
                             )
+                        }
+
+                        // Wi-Fi Direct peer list on Guest
+                        if (uiState.isGuest && !uiState.isGuestConnected &&
+                            uiState.connectionTransportMode == ConnectionTransportMode.WIFI_DIRECT
+                        ) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "近くの親機 (${uiState.wifiDirectPeers.size}台)",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                                )
+                                TextButton(
+                                    onClick = onRefreshWifiDirectPeers,
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("再検索", style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                            if (uiState.wifiDirectPeers.isEmpty()) {
+                                Text(
+                                    text = "親機が見つかりません。親機側で「Wi-Fi Direct」を選んでいるか確認するか、NFCでタッチしてください。",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center
+                                )
+                            } else {
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    uiState.wifiDirectPeers.forEach { peer ->
+                                        FilledTonalButton(
+                                            onClick = { onConnectWifiDirectPeer(peer) },
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text("${peer.deviceName} に接続")
+                                        }
+                                    }
+                                }
+                            }
                         }
 
                         if (uiState.isGuest && !uiState.isGuestConnected) {
@@ -695,7 +828,7 @@ private fun ModeAndNfcCard(
                                     value = manualAddress,
                                     onValueChange = onManualAddressChange,
                                     singleLine = true,
-                                    placeholder = { Text("例: 192.168.1.10:45678") },
+                                    placeholder = { Text("例: 192.168.1.10:45777") },
                                     label = { Text("手動接続 (IP:ポート)") },
                                     modifier = Modifier.weight(1f)
                                 )

@@ -51,13 +51,19 @@ object WerewolfNfcProtocol {
 data class NfcHandshakePayload(
     val ip: String,
     val port: Int,
-    val hostName: String
+    val hostName: String,
+    val transport: String = "WIFI_LAN",
+    val ssid: String? = null,
+    val passphrase: String? = null
 ) {
     fun toCompactJson(): String {
         return JSONObject().apply {
             put("i", ip)
             put("p", port)
             put("n", hostName.take(12))
+            put("t", transport)
+            if (!ssid.isNullOrBlank()) put("s", ssid)
+            if (!passphrase.isNullOrBlank()) put("k", passphrase)
         }.toString()
     }
 
@@ -70,7 +76,21 @@ data class NfcHandshakePayload(
                 val ip = obj.optString("i").trim()
                 val port = obj.optInt("p", -1)
                 val name = obj.optString("n").trim().ifEmpty { "親機" }
-                if (ip.isEmpty() || port !in 1..65535) null else NfcHandshakePayload(ip, port, name)
+                val transport = obj.optString("t").trim().ifEmpty { "WIFI_LAN" }
+                val ssid = obj.optString("s").takeIf { it.isNotBlank() }
+                val passphrase = obj.optString("k").takeIf { it.isNotBlank() }
+                if (ip.isEmpty() || port !in 1..65535) {
+                    null
+                } else {
+                    NfcHandshakePayload(
+                        ip = ip,
+                        port = port,
+                        hostName = name,
+                        transport = transport,
+                        ssid = ssid,
+                        passphrase = passphrase
+                    )
+                }
             } catch (_: Exception) {
                 null
             }

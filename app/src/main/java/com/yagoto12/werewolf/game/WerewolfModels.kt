@@ -54,6 +54,17 @@ enum class MultiplayerMode {
     GUEST
 }
 
+enum class ConnectionTransportMode(val label: String, val description: String) {
+    WIFI_LAN(
+        label = "Wi-Fi",
+        description = "同じWi-Fiやテザリング環境で接続します（NFCタッチ / IP入力・最大4人）"
+    ),
+    WIFI_DIRECT(
+        label = "Wi-Fi Direct",
+        description = "ルーター不要で端末同士を直接つなぎます（NFCタッチ / 端末選択・最大4人）"
+    )
+}
+
 data class GameConfig(
     val totalPlayers: Int = 5,
     val werewolfCount: Int = 1,
@@ -220,6 +231,8 @@ data class GameLogEntry(
 object WerewolfRoster {
     const val HOST_PLAYER_ID = "human"
     const val GUEST_PLAYER_ID = "guest"
+    val GUEST_PLAYER_IDS = listOf("guest", "guest_2", "guest_3")
+    const val MAX_HUMAN_PLAYERS = 4
     const val FIRST_AI_ID = "ai_1"
 
     val AI_TEMPLATES = listOf(
@@ -472,11 +485,25 @@ object WerewolfRoster {
     fun previewAiNames(
         totalPlayers: Int,
         customNames: List<String> = DEFAULT_AI_NAMES,
-        includeGuest: Boolean = false
+        includeGuest: Boolean = false,
+        guestCount: Int = if (includeGuest) 1 else 0
     ): List<String> {
-        val humanCount = if (includeGuest) 2 else 1
+        val humanCount = (1 + guestCount.coerceIn(0, MAX_HUMAN_PLAYERS - 1))
         val aiCount = (totalPlayers.coerceIn(5, 10) - humanCount).coerceIn(1, AI_TEMPLATES.size)
         return resolveAiNames(customNames).take(aiCount)
+    }
+
+    fun deduplicateHumanName(rawName: String, existingNames: Set<String>, fallback: String = "ゲスト"): String {
+        val base = rawName.trim().take(12).ifEmpty { fallback }
+        if (base !in existingNames) return base
+        var suffix = 2
+        while (suffix <= 20) {
+            val suffixText = suffix.toString()
+            val candidate = base.take(12 - suffixText.length) + suffixText
+            if (candidate !in existingNames) return candidate
+            suffix++
+        }
+        return base
     }
 
     fun createPlayers(
@@ -485,15 +512,22 @@ object WerewolfRoster {
         random: Random = Random.Default,
         includeGuest: Boolean = false,
         hostName: String = "あなた",
-        guestName: String = "ゲスト"
+        guestName: String = "ゲスト",
+        guestPlayers: List<Pair<String, String>> = emptyList()
     ): List<Player> {
+        val resolvedGuests = when {
+            guestPlayers.isNotEmpty() -> guestPlayers.take(MAX_HUMAN_PLAYERS - 1)
+            includeGuest -> listOf(GUEST_PLAYER_ID to guestName)
+            else -> emptyList()
+        }
         val total = config.safeTotalPlayers
-        val humanCount = if (includeGuest) 2 else 1
+        val humanCount = 1 + resolvedGuests.size
         val aiCount = (total - humanCount).coerceIn(1, AI_TEMPLATES.size)
         val resolvedNames = resolveAiNames(customAiNames)
 
-        val resolvedHostName = hostName.trim().take(12).ifEmpty { "親機" }
-        val resolvedGuestName = guestName.trim().take(12).ifEmpty { "子機" }
+        val usedHumanNames = mutableSetOf<String>()
+        val resolvedHostName = deduplicateHumanName(hostName, usedHumanNames, fallback = "親機")
+        usedHumanNames.add(resolvedHostName)
 
         val hostPlayer = Player(
             id = HOST_PLAYER_ID,
@@ -502,20 +536,19 @@ object WerewolfRoster {
             personality = "プレイヤー",
             avatarColorIndex = 0
         )
-        val humans = if (includeGuest) {
-            listOf(
-                hostPlayer,
-                Player(
-                    id = GUEST_PLAYER_ID,
-                    name = resolvedGuestName,
-                    isHuman = true,
-                    personality = "プレイヤー（子機）",
-                    avatarColorIndex = 2
-                )
+        val guestAvatarColors = listOf(2, 4, 6)
+        val guestList = resolvedGuests.mapIndexed { idx, (guestId, rawGuestName) ->
+            val uniqueName = deduplicateHumanName(rawGuestName, usedHumanNames, fallback = "子機${idx + 1}")
+            usedHumanNames.add(uniqueName)
+            Player(
+                id = guestId,
+                name = uniqueName,
+                isHuman = true,
+                personality = "プレイヤー（子機${idx + 1}）",
+                avatarColorIndex = guestAvatarColors.getOrElse(idx) { 2 }
             )
-        } else {
-            listOf(hostPlayer)
         }
+        val humans = listOf(hostPlayer) + guestList
 
         val ais = AI_TEMPLATES.take(aiCount).mapIndexed { index, template ->
             template.copy(name = resolvedNames[index])

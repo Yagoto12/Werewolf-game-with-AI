@@ -1,5 +1,6 @@
 package com.yagoto12.werewolf
 
+import android.Manifest
 import android.nfc.NfcAdapter
 import android.os.Build
 import android.os.Bundle
@@ -7,6 +8,7 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -28,6 +30,13 @@ class MainActivity : ComponentActivity() {
     private val werewolfViewModel: WerewolfViewModel by viewModels()
     private var nfcAdapter: NfcAdapter? = null
     private var readerModeActive = false
+
+    private val wifiDirectPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        val granted = results.values.any { it }
+        werewolfViewModel.onWifiDirectPermissionResult(granted)
+    }
 
     private val nfcReaderCallback = NfcAdapter.ReaderCallback { tag ->
         val payload = NfcReaderHelper.readHostPayload(tag)
@@ -53,12 +62,30 @@ class MainActivity : ComponentActivity() {
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                werewolfViewModel.uiState
-                    .map { it.multiplayerMode == MultiplayerMode.GUEST && !it.isGuestConnected }
-                    .distinctUntilChanged()
-                    .collect { shouldRead ->
-                        updateNfcReaderMode(shouldRead)
-                    }
+                launch {
+                    werewolfViewModel.uiState
+                        .map { it.multiplayerMode == MultiplayerMode.GUEST && !it.isGuestConnected }
+                        .distinctUntilChanged()
+                        .collect { shouldRead ->
+                            updateNfcReaderMode(shouldRead)
+                        }
+                }
+                launch {
+                    werewolfViewModel.uiState
+                        .map { it.wifiDirectNeedsPermission }
+                        .distinctUntilChanged()
+                        .collect { needsPermission ->
+                            if (needsPermission) {
+                                werewolfViewModel.clearWifiDirectPermissionFlag()
+                                val perms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                    arrayOf(Manifest.permission.NEARBY_WIFI_DEVICES)
+                                } else {
+                                    arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+                                }
+                                wifiDirectPermissionLauncher.launch(perms)
+                            }
+                        }
+                }
             }
         }
 

@@ -613,4 +613,73 @@ class WerewolfRosterTest {
         assertEquals(1, decoded.guestGuardResults.size)
         assertTrue(decoded.guestGuardResults.first().isGj)
     }
+
+    @Test
+    fun fourHumanRosterDeduplicatesIdenticalNamesAndBuildsCorrectAiCount() {
+        val existing = mutableSetOf("あなた")
+        val guest1Name = WerewolfRoster.deduplicateHumanName("あなた", existing)
+        existing.add(guest1Name)
+        val guest2Name = WerewolfRoster.deduplicateHumanName("あなた", existing)
+        existing.add(guest2Name)
+        val guest3Name = WerewolfRoster.deduplicateHumanName("タロウ", existing)
+        assertEquals("あなた2", guest1Name)
+        assertEquals("あなた3", guest2Name)
+        assertEquals("タロウ", guest3Name)
+
+        val players = WerewolfRoster.createPlayers(
+            config = GameConfig(totalPlayers = 8, werewolfCount = 2, seerCount = 1),
+            hostName = "あなた",
+            guestPlayers = listOf(
+                "guest" to "あなた",
+                "guest_2" to "あなた",
+                "guest_3" to "タロウ"
+            )
+        )
+        assertEquals(8, players.size)
+        val humans = players.filter { it.isHuman }
+        assertEquals(4, humans.size)
+        assertEquals(listOf("あなた", "あなた2", "あなた3", "タロウ"), humans.map { it.name })
+        assertEquals(4, players.count { !it.isHuman })
+    }
+
+    @Test
+    fun maskPlayersForGuestPreservesOnlyViewerRole() {
+        val players = listOf(
+            Player(WerewolfRoster.HOST_PLAYER_ID, "親", true, "", Role.WEREWOLF, true),
+            Player("guest", "子1", true, "", Role.SEER, true),
+            Player("guest_2", "子2", true, "", Role.HUNTER, true),
+            Player("guest_3", "子3", true, "", Role.PSYCHIC, true),
+            Player("ai_1", "アリス", false, "", Role.MADMAN, true)
+        )
+        val maskedForGuest2 = MultiplayerCodec.maskPlayersForGuest(
+            players = players,
+            phase = GamePhase.DAY_DISCUSSION,
+            viewerId = "guest_2"
+        )
+        assertEquals(Role.HUNTER, maskedForGuest2.first { it.id == "guest_2" }.role)
+        assertEquals(Role.VILLAGER, maskedForGuest2.first { it.id == "guest" }.role)
+        assertEquals(Role.VILLAGER, maskedForGuest2.first { it.id == "guest_3" }.role)
+        assertEquals(Role.VILLAGER, maskedForGuest2.first { it.id == WerewolfRoster.HOST_PLAYER_ID }.role)
+        assertEquals(Role.VILLAGER, maskedForGuest2.first { it.id == "ai_1" }.role)
+    }
+
+    @Test
+    fun nfcHandshakePayloadRoundTripsWifiDirectCredentials() {
+        val payload = NfcHandshakePayload(
+            ip = "192.168.49.1",
+            port = 45777,
+            hostName = "親機タロウ",
+            transport = "WIFI_DIRECT",
+            ssid = "DIRECT-XY-Werewolf",
+            passphrase = "secret-pass-123"
+        )
+        val parsed = NfcHandshakePayload.fromJson(payload.toCompactJson())
+        assertNotNull(parsed)
+        assertEquals("192.168.49.1", parsed?.ip)
+        assertEquals(45777, parsed?.port)
+        assertEquals("親機タロウ", parsed?.hostName)
+        assertEquals("WIFI_DIRECT", parsed?.transport)
+        assertEquals("DIRECT-XY-Werewolf", parsed?.ssid)
+        assertEquals("secret-pass-123", parsed?.passphrase)
+    }
 }

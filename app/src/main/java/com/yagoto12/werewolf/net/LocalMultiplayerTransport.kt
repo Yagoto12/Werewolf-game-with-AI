@@ -28,6 +28,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 data class GuestSyncState(
+    val viewerPlayerId: String = WerewolfRoster.GUEST_PLAYER_ID,
     val config: GameConfig = GameConfig(),
     val phase: GamePhase = GamePhase.START,
     val nightSubPhase: NightSubPhase = NightSubPhase.NONE,
@@ -69,20 +70,21 @@ object MultiplayerCodec {
     }
 
     /**
-     * Masks secret roles when sending state to the Guest so the Guest cannot peek at
+     * Masks secret roles when sending state to a Guest so the Guest cannot peek at
      * other players' roles before GAME_OVER. If the Guest is a Werewolf, fellow
      * werewolves remain visible so wolves can coordinate.
      */
     fun maskPlayersForGuest(
         players: List<Player>,
-        phase: GamePhase
+        phase: GamePhase,
+        viewerId: String = WerewolfRoster.GUEST_PLAYER_ID
     ): List<Player> {
         if (phase == GamePhase.GAME_OVER) return players
-        val guestRole = players.firstOrNull { it.id == WerewolfRoster.GUEST_PLAYER_ID }?.role
+        val guestRole = players.firstOrNull { it.id == viewerId }?.role
         val guestIsWolf = guestRole == Role.WEREWOLF
         return players.map { p ->
             when {
-                p.id == WerewolfRoster.GUEST_PLAYER_ID -> p
+                p.id == viewerId -> p
                 guestIsWolf && p.role == Role.WEREWOLF -> p
                 else -> p.copy(role = Role.VILLAGER)
             }
@@ -90,8 +92,9 @@ object MultiplayerCodec {
     }
 
     fun encodeGuestState(state: GuestSyncState): JSONObject {
-        val maskedPlayers = maskPlayersForGuest(state.players, state.phase)
+        val maskedPlayers = maskPlayersForGuest(state.players, state.phase, state.viewerPlayerId)
         return JSONObject().apply {
+            put("viewerPlayerId", state.viewerPlayerId)
             put("totalPlayers", state.config.safeTotalPlayers)
             put("werewolfCount", state.config.safeWerewolfCount)
             put("seerCount", state.config.safeSeerCount)
@@ -174,6 +177,7 @@ object MultiplayerCodec {
     }
 
     fun decodeGuestState(obj: JSONObject): GuestSyncState {
+        val viewerPlayerId = obj.optString("viewerPlayerId").ifBlank { WerewolfRoster.GUEST_PLAYER_ID }
         val hostMode = runCatching { GameHostMode.valueOf(obj.optString("hostMode")) }
             .getOrDefault(GameHostMode.PARENT_DEVICE)
         val config = GameConfig(
@@ -275,6 +279,7 @@ object MultiplayerCodec {
         }
 
         return GuestSyncState(
+            viewerPlayerId = viewerPlayerId,
             config = config,
             phase = phase,
             nightSubPhase = nightSubPhase,
@@ -298,50 +303,94 @@ object MultiplayerCodec {
 }
 
 class HostServer(
-    private val onClientConnected: () -> Unit,
-    private val onMessage: (type: String, payload: JSONObject) -> Unit,
-    private val onDisconnected: (reason: String) -> Unit
+    private val maxClients: Int = WerewolfRoster.MAX_HUMAN_PLAYERS - 1,
+    private val onClientConnected: (clientId: String) -> Unit,
+    private val onMessage: (clientId: String, type: String, payload: JSONObject) -> Unit,
+    private val onClientDisconnected: (clientId: String, reason: String) -> Unit
 ) {
+    private data class ClientSession(
+        val id: String,
+        val socket: Socket,
+        val writer: BufferedWriter
+    )
+
     private val running = AtomicBoolean(false)
     private val sendExecutor = Executors.newSingleThreadExecutor()
+    private val clients = java.util.concurrent.ConcurrentHashMap<String, ClientSession>()
+    private val connSeq = java.util.concurrent.atomic.AtomicInteger(1)
     private var serverSocket: ServerSocket? = null
-    private var clientSocket: Socket? = null
-    private var writer: BufferedWriter? = null
     private var acceptThread: Thread? = null
 
-    val isClientConnected: Boolean
-        get() = clientSocket?.isConnected == true && clientSocket?.isClosed == false
+    val connectedCount: Int
+        get() = clients.size
 
-    fun start(): Int {
+    val isAnyClientConnected: Boolean
+        get() = clients.isNotEmpty()
+
+    fun start(preferredPort: Int = DEFAULT_PORT): Int {
         close()
-        val server = ServerSocket(0)
+        val server = try {
+            ServerSocket(preferredPort)
+        } catch (_: Exception) {
+            ServerSocket(0)
+        }
         serverSocket = server
         running.set(true)
         acceptThread = Thread {
             try {
-                val socket = server.accept()
-                if (!running.get()) {
-                    socket.close()
-                    return@Thread
-                }
-                socket.tcpNoDelay = true
-                clientSocket = socket
-                writer = BufferedWriter(OutputStreamWriter(socket.getOutputStream(), Charsets.UTF_8))
-                onClientConnected()
-
-                val reader = BufferedReader(InputStreamReader(socket.getInputStream(), Charsets.UTF_8))
                 while (running.get()) {
-                    val line = reader.readLine() ?: break
-                    val envelope = MultiplayerCodec.decodeEnvelope(line) ?: continue
-                    onMessage(envelope.first, envelope.second)
+                    val socket = server.accept()
+                    if (!running.get()) {
+                        runCatching { socket.close() }
+                        break
+                    }
+                    socket.tcpNoDelay = true
+                    val writer = BufferedWriter(OutputStreamWriter(socket.getOutputStream(), Charsets.UTF_8))
+                    if (clients.size >= maxClients) {
+                        runCatching {
+                            writer.write(
+                                MultiplayerCodec.encodeEnvelope(
+                                    "FULL",
+                                    JSONObject().put("reason", "満員です（最大4人まで接続できます）")
+                                )
+                            )
+                            writer.newLine()
+                            writer.flush()
+                            socket.close()
+                        }
+                        continue
+                    }
+
+                    val clientId = "conn_${connSeq.getAndIncrement()}"
+                    val session = ClientSession(clientId, socket, writer)
+                    clients[clientId] = session
+                    onClientConnected(clientId)
+
+                    Thread {
+                        try {
+                            val reader = BufferedReader(InputStreamReader(socket.getInputStream(), Charsets.UTF_8))
+                            while (running.get()) {
+                                val line = reader.readLine() ?: break
+                                val envelope = MultiplayerCodec.decodeEnvelope(line) ?: continue
+                                onMessage(clientId, envelope.first, envelope.second)
+                            }
+                            if (running.get() && clients.remove(clientId) != null) {
+                                onClientDisconnected(clientId, "子機との接続が切れました。")
+                            }
+                        } catch (e: Exception) {
+                            if (running.get() && clients.remove(clientId) != null) {
+                                onClientDisconnected(clientId, "通信エラー: ${e.message ?: "切断"}")
+                            }
+                        } finally {
+                            runCatching { socket.close() }
+                        }
+                    }.apply {
+                        isDaemon = true
+                        start()
+                    }
                 }
-                if (running.get()) {
-                    onDisconnected("子機との接続が切れました。")
-                }
-            } catch (e: Exception) {
-                if (running.get()) {
-                    onDisconnected("通信エラー: ${e.message ?: "切断"}")
-                }
+            } catch (_: Exception) {
+                // Server socket closed
             }
         }.apply {
             isDaemon = true
@@ -350,31 +399,42 @@ class HostServer(
         return server.localPort
     }
 
-    fun send(type: String, payload: JSONObject = JSONObject()) {
-        if (!isClientConnected) return
+    fun sendToClient(clientId: String, type: String, payload: JSONObject = JSONObject()) {
+        val session = clients[clientId] ?: return
         val line = MultiplayerCodec.encodeEnvelope(type, payload)
         sendExecutor.execute {
             try {
-                writer?.apply {
+                session.writer.apply {
                     write(line)
                     newLine()
                     flush()
                 }
             } catch (_: Exception) {
-                if (running.get()) {
-                    onDisconnected("送信に失敗しました。")
+                if (running.get() && clients.remove(clientId) != null) {
+                    runCatching { session.socket.close() }
+                    onClientDisconnected(clientId, "送信に失敗しました。")
                 }
             }
         }
     }
 
+    fun broadcast(type: String, payload: JSONObject = JSONObject()) {
+        val snapshot = clients.keys.toList()
+        snapshot.forEach { clientId ->
+            sendToClient(clientId, type, payload)
+        }
+    }
+
     fun close() {
         running.set(false)
-        runCatching { clientSocket?.close() }
+        clients.values.forEach { runCatching { it.socket.close() } }
+        clients.clear()
         runCatching { serverSocket?.close() }
-        clientSocket = null
         serverSocket = null
-        writer = null
+    }
+
+    companion object {
+        const val DEFAULT_PORT = 45777
     }
 }
 
