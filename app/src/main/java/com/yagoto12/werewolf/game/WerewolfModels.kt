@@ -59,9 +59,9 @@ enum class ConnectionTransportMode(val label: String, val description: String) {
         label = "Wi-Fi",
         description = "同じWi-Fiやテザリング環境で接続します（NFCタッチ / IP入力・最大4人）"
     ),
-    WIFI_DIRECT(
-        label = "Wi-Fi Direct",
-        description = "ルーター不要で端末同士を直接つなぎます（NFCタッチ / 端末選択・最大4人）"
+    NEARBY_CONNECTIONS(
+        label = "Nearby",
+        description = "Google Nearby Connectionsでルーター不要・簡単に近くの人と接続します（最大4人）"
     )
 }
 

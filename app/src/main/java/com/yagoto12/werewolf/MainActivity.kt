@@ -31,11 +31,11 @@ class MainActivity : ComponentActivity() {
     private var nfcAdapter: NfcAdapter? = null
     private var readerModeActive = false
 
-    private val wifiDirectPermissionLauncher = registerForActivityResult(
+    private val nearbyPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { results ->
-        val granted = results.values.any { it }
-        werewolfViewModel.onWifiDirectPermissionResult(granted)
+        val granted = results.isNotEmpty() && results.values.all { it }
+        werewolfViewModel.onNearbyPermissionResult(granted)
     }
 
     private val nfcReaderCallback = NfcAdapter.ReaderCallback { tag ->
@@ -72,17 +72,31 @@ class MainActivity : ComponentActivity() {
                 }
                 launch {
                     werewolfViewModel.uiState
-                        .map { it.wifiDirectNeedsPermission }
+                        .map { it.nearbyNeedsPermission }
                         .distinctUntilChanged()
                         .collect { needsPermission ->
                             if (needsPermission) {
-                                werewolfViewModel.clearWifiDirectPermissionFlag()
-                                val perms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                    arrayOf(Manifest.permission.NEARBY_WIFI_DEVICES)
-                                } else {
-                                    arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+                                werewolfViewModel.clearNearbyPermissionFlag()
+                                val perms = when {
+                                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> arrayOf(
+                                        Manifest.permission.BLUETOOTH_SCAN,
+                                        Manifest.permission.BLUETOOTH_ADVERTISE,
+                                        Manifest.permission.BLUETOOTH_CONNECT,
+                                        Manifest.permission.NEARBY_WIFI_DEVICES
+                                    )
+
+                                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> arrayOf(
+                                        Manifest.permission.BLUETOOTH_SCAN,
+                                        Manifest.permission.BLUETOOTH_ADVERTISE,
+                                        Manifest.permission.BLUETOOTH_CONNECT,
+                                        Manifest.permission.ACCESS_FINE_LOCATION
+                                    )
+
+                                    else -> arrayOf(
+                                        Manifest.permission.ACCESS_FINE_LOCATION
+                                    )
                                 }
-                                wifiDirectPermissionLauncher.launch(perms)
+                                nearbyPermissionLauncher.launch(perms)
                             }
                         }
                 }

@@ -302,12 +302,23 @@ object MultiplayerCodec {
     }
 }
 
+interface HostTransport {
+    fun sendToClient(clientId: String, type: String, payload: JSONObject = JSONObject())
+    fun broadcast(type: String, payload: JSONObject = JSONObject())
+    fun close()
+}
+
+interface GuestTransport {
+    fun send(type: String, payload: JSONObject = JSONObject())
+    fun close()
+}
+
 class HostServer(
     private val maxClients: Int = WerewolfRoster.MAX_HUMAN_PLAYERS - 1,
     private val onClientConnected: (clientId: String) -> Unit,
     private val onMessage: (clientId: String, type: String, payload: JSONObject) -> Unit,
     private val onClientDisconnected: (clientId: String, reason: String) -> Unit
-) {
+) : HostTransport {
     private data class ClientSession(
         val id: String,
         val socket: Socket,
@@ -399,7 +410,7 @@ class HostServer(
         return server.localPort
     }
 
-    fun sendToClient(clientId: String, type: String, payload: JSONObject = JSONObject()) {
+    override fun sendToClient(clientId: String, type: String, payload: JSONObject) {
         val session = clients[clientId] ?: return
         val line = MultiplayerCodec.encodeEnvelope(type, payload)
         sendExecutor.execute {
@@ -418,14 +429,14 @@ class HostServer(
         }
     }
 
-    fun broadcast(type: String, payload: JSONObject = JSONObject()) {
+    override fun broadcast(type: String, payload: JSONObject) {
         val snapshot = clients.keys.toList()
         snapshot.forEach { clientId ->
             sendToClient(clientId, type, payload)
         }
     }
 
-    fun close() {
+    override fun close() {
         running.set(false)
         clients.values.forEach { runCatching { it.socket.close() } }
         clients.clear()
@@ -442,7 +453,7 @@ class GuestClient(
     private val onConnected: () -> Unit,
     private val onMessage: (type: String, payload: JSONObject) -> Unit,
     private val onDisconnected: (reason: String) -> Unit
-) {
+) : GuestTransport {
     private val running = AtomicBoolean(false)
     private val sendExecutor = Executors.newSingleThreadExecutor()
     private var socket: Socket? = null
@@ -484,7 +495,7 @@ class GuestClient(
         }
     }
 
-    fun send(type: String, payload: JSONObject = JSONObject()) {
+    override fun send(type: String, payload: JSONObject) {
         val line = MultiplayerCodec.encodeEnvelope(type, payload)
         sendExecutor.execute {
             try {
@@ -501,7 +512,7 @@ class GuestClient(
         }
     }
 
-    fun close() {
+    override fun close() {
         running.set(false)
         runCatching { socket?.close() }
         socket = null

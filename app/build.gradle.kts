@@ -11,8 +11,8 @@ android {
         applicationId = "com.yagoto12.werewolf"
         minSdk = 26
         targetSdk = 35
-        versionCode = 11
-        versionName = "0.10.0"
+        versionCode = 12
+        versionName = "0.11.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -61,6 +61,7 @@ dependencies {
     implementation(libs.androidx.material3)
     implementation(libs.androidx.material.icons.extended)
     implementation(libs.litertlm.android)
+    implementation(libs.play.services.nearby)
 
     testImplementation(libs.junit)
     testImplementation("org.json:json:20240303")

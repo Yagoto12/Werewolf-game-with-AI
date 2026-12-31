@@ -18,13 +18,16 @@ import com.yagoto12.werewolf.llm.GemmaModelVariant
 import com.yagoto12.werewolf.llm.ModelDownloader
 import com.yagoto12.werewolf.net.GuestClient
 import com.yagoto12.werewolf.net.GuestSyncState
+import com.yagoto12.werewolf.net.GuestTransport
 import com.yagoto12.werewolf.net.HostServer
+import com.yagoto12.werewolf.net.HostTransport
 import com.yagoto12.werewolf.net.MultiplayerCodec
+import com.yagoto12.werewolf.net.NearbyGuestTransport
+import com.yagoto12.werewolf.net.NearbyHostTransport
+import com.yagoto12.werewolf.net.NearbyPeer
 import com.yagoto12.werewolf.net.NetworkUtils
 import com.yagoto12.werewolf.net.NfcHandshakePayload
 import com.yagoto12.werewolf.net.WerewolfHceService
-import com.yagoto12.werewolf.net.WifiDirectManager
-import com.yagoto12.werewolf.net.WifiDirectPeer
 import com.yagoto12.werewolf.ui.chat.LlmBackendType
 import com.yagoto12.werewolf.ui.chat.ModelStatus
 import kotlinx.coroutines.CoroutineScope
@@ -61,8 +64,8 @@ data class WerewolfUiState(
     val hostAddressText: String? = null,
     val connectedPartnerName: String? = null,
     val connectedGuestNames: List<String> = emptyList(),
-    val wifiDirectPeers: List<WifiDirectPeer> = emptyList(),
-    val wifiDirectNeedsPermission: Boolean = false,
+    val nearbyPeers: List<NearbyPeer> = emptyList(),
+    val nearbyNeedsPermission: Boolean = false,
     val myPlayerIdOnDevice: String = WerewolfRoster.HOST_PLAYER_ID,
     val connectionStatusMessage: String? = null,
     val myPlayerName: String = "あなた",
@@ -166,7 +169,7 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
         var learning: AiLearningSnapshot,
         var hasVoted: Boolean = false,
         var nightSubPhase: NightSubPhase = NightSubPhase.NONE,
-        val visibleLogs: MutableList<GameLogEntry> = mutableListOf()
+        val visibleLogs: MutableList<GameLogEntry> = java.util.Collections.synchronizedList(mutableListOf())
     )
 
     private val executor = Executors.newSingleThreadExecutor()
@@ -185,12 +188,10 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
     private val logIdGen = AtomicLong(1L)
 
     // Multiplayer networking (supports up to 3 Guests = 4 total human players)
-    private var hostServer: HostServer? = null
-    private var guestClient: GuestClient? = null
-    private val connectedGuests = LinkedHashMap<String, ConnectedGuest>()
+    private var hostServer: HostTransport? = null
+    private var guestClient: GuestTransport? = null
+    private val connectedGuests = java.util.concurrent.ConcurrentHashMap<String, ConnectedGuest>()
     private var hostServerPort: Int = HostServer.DEFAULT_PORT
-    private var pendingWifiDirectPort: Int = HostServer.DEFAULT_PORT
-    private var wifiDirectManager: WifiDirectManager? = null
     private val pendingHumanVotes = mutableMapOf<String, String>()
     private var hostHasVoted: Boolean = false
     private var lastGuestStreamPushMs: Long = 0L
@@ -379,8 +380,8 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
         _uiState.update {
             it.copy(
                 connectionTransportMode = mode,
-                wifiDirectPeers = emptyList(),
-                wifiDirectNeedsPermission = false,
+                nearbyPeers = emptyList(),
+                nearbyNeedsPermission = false,
                 errorMessage = null
             )
         }
@@ -391,17 +392,17 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun clearWifiDirectPermissionFlag() {
-        _uiState.update { it.copy(wifiDirectNeedsPermission = false) }
+    fun clearNearbyPermissionFlag() {
+        _uiState.update { it.copy(nearbyNeedsPermission = false) }
     }
 
-    fun onWifiDirectPermissionResult(granted: Boolean) {
-        _uiState.update { it.copy(wifiDirectNeedsPermission = false) }
+    fun onNearbyPermissionResult(granted: Boolean) {
+        _uiState.update { it.copy(nearbyNeedsPermission = false) }
         if (!granted) {
             _uiState.update {
                 it.copy(
                     connectionTransportMode = ConnectionTransportMode.WIFI_LAN,
-                    errorMessage = "Wi-Fi Directの権限が許可されなかったため、Wi-Fiモードに切り替えました。"
+                    errorMessage = "Nearby Connectionsの権限（Bluetooth/周辺端末）が許可されなかったため、Wi-Fiモードに切り替えました。"
                 )
             }
             return
@@ -413,61 +414,51 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    private fun hasWifiDirectPermissions(): Boolean {
+    private fun hasNearbyPermissions(): Boolean {
         val ctx = getApplication<Application>()
-        val perm = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-            android.Manifest.permission.NEARBY_WIFI_DEVICES
-        } else {
-            android.Manifest.permission.ACCESS_FINE_LOCATION
+        val perms = when {
+            android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU -> listOf(
+                android.Manifest.permission.BLUETOOTH_SCAN,
+                android.Manifest.permission.BLUETOOTH_ADVERTISE,
+                android.Manifest.permission.BLUETOOTH_CONNECT,
+                android.Manifest.permission.NEARBY_WIFI_DEVICES
+            )
+
+            android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S -> listOf(
+                android.Manifest.permission.BLUETOOTH_SCAN,
+                android.Manifest.permission.BLUETOOTH_ADVERTISE,
+                android.Manifest.permission.BLUETOOTH_CONNECT,
+                android.Manifest.permission.ACCESS_FINE_LOCATION
+            )
+
+            else -> listOf(android.Manifest.permission.ACCESS_FINE_LOCATION)
         }
-        return androidx.core.content.ContextCompat.checkSelfPermission(
-            ctx,
-            perm
-        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        return perms.all { perm ->
+            androidx.core.content.ContextCompat.checkSelfPermission(
+                ctx,
+                perm
+            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        }
     }
 
-    private fun ensureWifiDirectManager(): WifiDirectManager {
-        wifiDirectManager?.let { return it }
-        return WifiDirectManager(
-            context = getApplication(),
-            onHostGroupReady = { ownerIp, ssid, pass ->
-                val payload = NfcHandshakePayload(
-                    ip = ownerIp,
-                    port = hostServerPort,
-                    hostName = _uiState.value.myPlayerName,
-                    transport = "WIFI_DIRECT",
-                    ssid = ssid.takeIf { it.isNotBlank() },
-                    passphrase = pass.takeIf { it.isNotBlank() }
-                )
-                WerewolfHceService.currentPayloadJson = payload.toCompactJson()
-                _uiState.update {
-                    it.copy(
-                        hostAddressText = payload.toAddressString(),
-                        connectionStatusMessage = "Wi-Fi Direct待機中（最大4人）！子機はNFCタッチまたは周辺端末リストから参加してね。",
-                        errorMessage = null
-                    )
-                }
-            },
-            onPeersUpdated = { peers ->
-                _uiState.update { it.copy(wifiDirectPeers = peers) }
-            },
-            onGuestConnectedToGroupOwner = { ownerIp ->
-                connectToHost(
-                    NfcHandshakePayload(
-                        ip = ownerIp,
-                        port = pendingWifiDirectPort,
-                        hostName = "親機",
-                        transport = "WIFI_DIRECT"
-                    )
-                )
-            },
-            onStatusMessage = { msg ->
-                _uiState.update { it.copy(connectionStatusMessage = msg) }
-            },
-            onError = { err ->
-                _uiState.update { it.copy(errorMessage = err) }
-            }
-        ).also { wifiDirectManager = it }
+    private fun onHostClientDisconnectedInternal(clientId: String, reason: String) {
+        val removed = connectedGuests.remove(clientId) ?: return
+        val names = connectedGuests.values.map { it.name }
+        val merged = rebuildMergedLearningLocked()
+        _uiState.update {
+            it.copy(
+                isGuestConnected = names.isNotEmpty(),
+                isHostWaiting = true,
+                connectedGuestNames = names,
+                connectedPartnerName = names.joinToString("・").takeIf { s -> s.isNotEmpty() },
+                mergedMatchLearning = merged,
+                connectionStatusMessage = "${removed.name} が退出しました（現在 ${1 + names.size}/4人）。$reason",
+                errorMessage = if (it.phase != GamePhase.START && names.isEmpty()) reason else it.errorMessage
+            )
+        }
+        if (itPhaseOrStart() != GamePhase.START) {
+            pushStateToGuest(force = true)
+        }
     }
 
     fun selectSoloMode() {
@@ -488,9 +479,67 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
         disconnectMultiplayer()
         val transportMode = _uiState.value.connectionTransportMode
 
+        if (transportMode == ConnectionTransportMode.NEARBY_CONNECTIONS) {
+            if (!hasNearbyPermissions()) {
+                _uiState.update {
+                    it.copy(
+                        multiplayerMode = MultiplayerMode.HOST,
+                        isHostWaiting = true,
+                        isGuestConnected = false,
+                        connectedGuestNames = emptyList(),
+                        nearbyNeedsPermission = true,
+                        connectionStatusMessage = "Nearby Connectionsを使うにはBluetooth/周辺端末の権限を許可してね。"
+                    )
+                }
+                return
+            }
+            val hostName = _uiState.value.myPlayerName.ifBlank { "親機" }
+            val nearbyHost = NearbyHostTransport(
+                context = getApplication(),
+                maxClients = WerewolfRoster.MAX_HUMAN_PLAYERS - 1,
+                onClientConnected = {
+                    _uiState.update {
+                        it.copy(
+                            connectionStatusMessage = "子機がNearbyで接続されました（${connectedGuests.size + 1}/4人）データ交換中..."
+                        )
+                    }
+                },
+                onMessage = { clientId, type, payload -> handleHostIncoming(clientId, type, payload) },
+                onClientDisconnected = { clientId, reason -> onHostClientDisconnectedInternal(clientId, reason) },
+                onStatus = { status ->
+                    _uiState.update { it.copy(connectionStatusMessage = status) }
+                },
+                onError = { err ->
+                    _uiState.update { it.copy(errorMessage = err) }
+                }
+            )
+            hostServer = nearbyHost
+            val nfcPayload = NfcHandshakePayload(
+                ip = "0.0.0.0",
+                port = HostServer.DEFAULT_PORT,
+                hostName = hostName,
+                transport = "NEARBY"
+            )
+            WerewolfHceService.currentPayloadJson = nfcPayload.toCompactJson()
+            _uiState.update {
+                it.copy(
+                    multiplayerMode = MultiplayerMode.HOST,
+                    isHostWaiting = true,
+                    isGuestConnected = false,
+                    hostAddressText = null,
+                    connectedGuestNames = emptyList(),
+                    connectedPartnerName = null,
+                    connectionStatusMessage = "Nearby Connectionsを起動中...",
+                    errorMessage = null
+                )
+            }
+            nearbyHost.startAdvertising(hostName)
+            return
+        }
+
         val server = HostServer(
             maxClients = WerewolfRoster.MAX_HUMAN_PLAYERS - 1,
-            onClientConnected = { clientId ->
+            onClientConnected = {
                 _uiState.update {
                     it.copy(
                         connectionStatusMessage = "子機が接続されました（${connectedGuests.size + 1}/4人）データ交換中..."
@@ -498,27 +547,7 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                 }
             },
             onMessage = { clientId, type, payload -> handleHostIncoming(clientId, type, payload) },
-            onClientDisconnected = { clientId, reason ->
-                val removed = connectedGuests.remove(clientId)
-                if (removed != null) {
-                    val names = connectedGuests.values.map { it.name }
-                    val merged = rebuildMergedLearningLocked()
-                    _uiState.update {
-                        it.copy(
-                            isGuestConnected = names.isNotEmpty(),
-                            isHostWaiting = true,
-                            connectedGuestNames = names,
-                            connectedPartnerName = names.joinToString("・").takeIf { s -> s.isNotEmpty() },
-                            mergedMatchLearning = merged,
-                            connectionStatusMessage = "${removed.name} が退出しました（現在 ${1 + names.size}/4人）。$reason",
-                            errorMessage = if (it.phase != GamePhase.START && names.isEmpty()) reason else it.errorMessage
-                        )
-                    }
-                    if (itPhaseOrStart() != GamePhase.START) {
-                        pushStateToGuest(force = true)
-                    }
-                }
-            }
+            onClientDisconnected = { clientId, reason -> onHostClientDisconnectedInternal(clientId, reason) }
         )
         hostServer = server
         val port = try {
@@ -533,36 +562,6 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
             return
         }
         hostServerPort = port
-
-        if (transportMode == ConnectionTransportMode.WIFI_DIRECT) {
-            if (!hasWifiDirectPermissions()) {
-                _uiState.update {
-                    it.copy(
-                        multiplayerMode = MultiplayerMode.HOST,
-                        isHostWaiting = true,
-                        isGuestConnected = false,
-                        connectedGuestNames = emptyList(),
-                        wifiDirectNeedsPermission = true,
-                        connectionStatusMessage = "Wi-Fi Directを使うには周辺のWi-Fi端末権限を許可してね。"
-                    )
-                }
-                return
-            }
-            _uiState.update {
-                it.copy(
-                    multiplayerMode = MultiplayerMode.HOST,
-                    isHostWaiting = true,
-                    isGuestConnected = false,
-                    hostAddressText = null,
-                    connectedGuestNames = emptyList(),
-                    connectedPartnerName = null,
-                    connectionStatusMessage = "Wi-Fi Directグループを起動中...",
-                    errorMessage = null
-                )
-            }
-            ensureWifiDirectManager().startHostGroup()
-            return
-        }
 
         val ip = NetworkUtils.getLocalIpv4Address() ?: "127.0.0.1"
         val payload = NfcHandshakePayload(
@@ -606,8 +605,8 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
     fun startGuestMode() {
         disconnectMultiplayer()
         val transportMode = _uiState.value.connectionTransportMode
-        if (transportMode == ConnectionTransportMode.WIFI_DIRECT) {
-            if (!hasWifiDirectPermissions()) {
+        if (transportMode == ConnectionTransportMode.NEARBY_CONNECTIONS) {
+            if (!hasNearbyPermissions()) {
                 _uiState.update {
                     it.copy(
                         multiplayerMode = MultiplayerMode.GUEST,
@@ -616,13 +615,15 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                         connectedGuestNames = emptyList(),
                         connectedPartnerName = null,
                         mergedMatchLearning = null,
-                        wifiDirectNeedsPermission = true,
-                        connectionStatusMessage = "Wi-Fi Directを使うには周辺のWi-Fi端末権限を許可してね。",
+                        nearbyNeedsPermission = true,
+                        connectionStatusMessage = "Nearby Connectionsを使うにはBluetooth/周辺端末の権限を許可してね。",
                         errorMessage = null
                     )
                 }
                 return
             }
+            val nearbyGuest = createNearbyGuestTransport()
+            guestClient = nearbyGuest
             _uiState.update {
                 it.copy(
                     multiplayerMode = MultiplayerMode.GUEST,
@@ -631,12 +632,12 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                     connectedGuestNames = emptyList(),
                     connectedPartnerName = null,
                     mergedMatchLearning = null,
-                    wifiDirectPeers = emptyList(),
-                    connectionStatusMessage = "Wi-Fi Directで親機を検索中...",
+                    nearbyPeers = emptyList(),
+                    connectionStatusMessage = "近くの親機をNearby Connectionsで検索中...",
                     errorMessage = null
                 )
             }
-            ensureWifiDirectManager().startGuestDiscovery()
+            nearbyGuest.startDiscovery(localGuestName = _uiState.value.myPlayerName)
             return
         }
 
@@ -648,51 +649,92 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                 connectedGuestNames = emptyList(),
                 connectedPartnerName = null,
                 mergedMatchLearning = null,
-                wifiDirectPeers = emptyList(),
+                nearbyPeers = emptyList(),
                 connectionStatusMessage = "親機のスマホをNFCで背面にタッチしてね！（最大4人）",
                 errorMessage = null
             )
         }
     }
 
-    fun connectToWifiDirectPeer(peer: WifiDirectPeer) {
-        if (!_uiState.value.isGuest || _uiState.value.isGuestConnected) return
-        pendingWifiDirectPort = HostServer.DEFAULT_PORT
-        ensureWifiDirectManager().connectToPeer(peer.deviceAddress)
+    private fun createNearbyGuestTransport(): NearbyGuestTransport {
+        return NearbyGuestTransport(
+            context = getApplication(),
+            onPeersChanged = { peers ->
+                _uiState.update { it.copy(nearbyPeers = peers) }
+            },
+            onConnected = {
+                val hello = JSONObject().apply {
+                    put("guestName", _uiState.value.myPlayerName)
+                    put("learning", AiLearningLogic.toJsonString(_uiState.value.learning))
+                }
+                guestClient?.send("HELLO", hello)
+            },
+            onMessage = { type, data -> handleGuestIncoming(type, data) },
+            onDisconnected = { reason ->
+                _uiState.update {
+                    it.copy(
+                        isGuestConnected = false,
+                        connectedPartnerName = null,
+                        connectedGuestNames = emptyList(),
+                        connectionStatusMessage = reason,
+                        phase = if (it.phase != GamePhase.START) GamePhase.START else it.phase,
+                        errorMessage = reason
+                    )
+                }
+            },
+            onStatus = { status ->
+                _uiState.update { it.copy(connectionStatusMessage = status) }
+            },
+            onError = { err ->
+                _uiState.update { it.copy(errorMessage = err) }
+            }
+        )
     }
 
-    fun refreshWifiDirectPeers() {
+    fun connectToNearbyPeer(peer: NearbyPeer) {
         if (!_uiState.value.isGuest || _uiState.value.isGuestConnected) return
-        if (!hasWifiDirectPermissions()) {
-            _uiState.update { it.copy(wifiDirectNeedsPermission = true) }
+        val nearbyGuest = (guestClient as? NearbyGuestTransport) ?: createNearbyGuestTransport().also {
+            guestClient = it
+        }
+        nearbyGuest.connectToPeer(peer, localEndpointName = _uiState.value.myPlayerName)
+    }
+
+    fun refreshNearbyPeers() {
+        if (!_uiState.value.isGuest || _uiState.value.isGuestConnected) return
+        if (!hasNearbyPermissions()) {
+            _uiState.update { it.copy(nearbyNeedsPermission = true) }
             return
         }
-        ensureWifiDirectManager().startGuestDiscovery()
+        val nearbyGuest = (guestClient as? NearbyGuestTransport) ?: createNearbyGuestTransport().also {
+            guestClient = it
+        }
+        nearbyGuest.startDiscovery(localGuestName = _uiState.value.myPlayerName)
     }
 
     fun onNfcPayloadScanned(payload: NfcHandshakePayload) {
         if (!_uiState.value.isGuest || _uiState.value.isGuestConnected) return
-        if (payload.transport == "WIFI_DIRECT" && !payload.ssid.isNullOrBlank() && !payload.passphrase.isNullOrBlank()) {
+        if (payload.transport == "NEARBY") {
             _uiState.update {
                 it.copy(
-                    connectionTransportMode = ConnectionTransportMode.WIFI_DIRECT,
+                    connectionTransportMode = ConnectionTransportMode.NEARBY_CONNECTIONS,
                     errorMessage = null
                 )
             }
-            pendingWifiDirectPort = payload.port
-            if (!hasWifiDirectPermissions()) {
+            if (!hasNearbyPermissions()) {
                 _uiState.update {
                     it.copy(
-                        wifiDirectNeedsPermission = true,
-                        connectionStatusMessage = "Wi-Fi Direct接続のため権限を許可してね。"
+                        nearbyNeedsPermission = true,
+                        connectionStatusMessage = "Nearby接続のため権限を許可してね。"
                     )
                 }
                 return
             }
-            ensureWifiDirectManager().connectWithCredentials(
-                ssid = payload.ssid,
-                passphrase = payload.passphrase,
-                fallbackIp = payload.ip
+            val nearbyGuest = (guestClient as? NearbyGuestTransport) ?: createNearbyGuestTransport().also {
+                guestClient = it
+            }
+            nearbyGuest.startDiscovery(
+                localGuestName = _uiState.value.myPlayerName,
+                autoConnectEndpointName = payload.hostName
             )
             return
         }
@@ -750,7 +792,6 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
         runCatching { guestClient?.send("LEAVE") }
         guestClient?.close()
         guestClient = null
-        wifiDirectManager?.stop()
         connectedGuests.clear()
         pendingHumanVotes.clear()
         hostHasVoted = false
@@ -761,7 +802,7 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                 hostAddressText = null,
                 connectedPartnerName = null,
                 connectedGuestNames = emptyList(),
-                wifiDirectPeers = emptyList(),
+                nearbyPeers = emptyList(),
                 myPlayerIdOnDevice = WerewolfRoster.HOST_PLAYER_ID,
                 connectionStatusMessage = null
             )
@@ -1051,7 +1092,7 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                 nightSubPhase = guest.nightSubPhase,
                 day = s.day,
                 players = s.players,
-                logs = guest.visibleLogs.toList(),
+                logs = synchronized(guest.visibleLogs) { guest.visibleLogs.toList() },
                 guestSeerResults = s.seerResultsByPlayer[guest.playerId].orEmpty(),
                 guestPsychicResults = s.psychicResultsByPlayer[guest.playerId].orEmpty(),
                 guestGuardResults = s.guardResultsByPlayer[guest.playerId].orEmpty(),
@@ -1789,6 +1830,7 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                     text = "",
                     isStreaming = true
                 )
+                connectedGuests.values.forEach { it.visibleLogs.add(placeholder) }
                 _uiState.update { s -> s.copy(logs = s.logs + placeholder) }
                 pushStateToGuest(force = true)
 
@@ -1834,6 +1876,9 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                     val displayCleaned = aliasMapper.toDisplayText(loopCleaned).trim()
 
                     if (displayCleaned.isEmpty() && interruptedNow && !isMandatoryCo) {
+                        connectedGuests.values.forEach { g ->
+                            synchronized(g.visibleLogs) { g.visibleLogs.removeAll { it.id == speechId } }
+                        }
                         _uiState.update { s ->
                             s.copy(
                                 logs = s.logs.filterNot { it.id == speechId },
@@ -1995,9 +2040,11 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
 
     private fun updatePublicLogEntry(id: Long, text: String, isStreaming: Boolean) {
         connectedGuests.values.forEach { g ->
-            val gIdx = g.visibleLogs.indexOfFirst { it.id == id }
-            if (gIdx >= 0) {
-                g.visibleLogs[gIdx] = g.visibleLogs[gIdx].copy(text = text, isStreaming = isStreaming)
+            synchronized(g.visibleLogs) {
+                val gIdx = g.visibleLogs.indexOfFirst { it.id == id }
+                if (gIdx >= 0) {
+                    g.visibleLogs[gIdx] = g.visibleLogs[gIdx].copy(text = text, isStreaming = isStreaming)
+                }
             }
         }
         _uiState.update { s ->
@@ -3099,6 +3146,7 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
             speakerId = speakerId,
             text = text
         )
+        connectedGuests.values.forEach { it.visibleLogs.add(entry) }
         _uiState.update { state -> state.copy(logs = state.logs + entry) }
     }
 
@@ -3119,7 +3167,6 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
         downloadJob?.cancel()
         hostAutoStartJob?.cancel()
         disconnectMultiplayer()
-        wifiDirectManager?.stop()
         interruptForPhaseChange.set(true)
         stopAutoDiscussionLoop()
         engineScope.launch {

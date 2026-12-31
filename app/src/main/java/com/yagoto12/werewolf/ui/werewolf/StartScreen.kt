@@ -82,7 +82,7 @@ import com.yagoto12.werewolf.game.WerewolfUiState
 import com.yagoto12.werewolf.llm.DeviceRamTier
 import com.yagoto12.werewolf.llm.GemmaModelConfig
 import com.yagoto12.werewolf.llm.GemmaModelVariant
-import com.yagoto12.werewolf.net.WifiDirectPeer
+import com.yagoto12.werewolf.net.NearbyPeer
 import com.yagoto12.werewolf.ui.chat.LlmBackendType
 import com.yagoto12.werewolf.ui.chat.ModelStatus
 import kotlin.math.PI
@@ -117,8 +117,8 @@ fun WerewolfStartScreen(
     onStartHostMode: () -> Unit,
     onStartGuestMode: () -> Unit,
     onSelectTransportMode: (ConnectionTransportMode) -> Unit,
-    onConnectWifiDirectPeer: (WifiDirectPeer) -> Unit,
-    onRefreshWifiDirectPeers: () -> Unit,
+    onConnectNearbyPeer: (NearbyPeer) -> Unit,
+    onRefreshNearbyPeers: () -> Unit,
     onConnectHostManual: (String) -> Unit,
     onDisconnectMultiplayer: () -> Unit,
     onOpenOnlineObserver: () -> Unit,
@@ -276,8 +276,8 @@ fun WerewolfStartScreen(
                 onStartHostMode = onStartHostMode,
                 onStartGuestMode = onStartGuestMode,
                 onSelectTransportMode = onSelectTransportMode,
-                onConnectWifiDirectPeer = onConnectWifiDirectPeer,
-                onRefreshWifiDirectPeers = onRefreshWifiDirectPeers,
+                onConnectNearbyPeer = onConnectNearbyPeer,
+                onRefreshNearbyPeers = onRefreshNearbyPeers,
                 onConnectHostManual = onConnectHostManual,
                 onDisconnectMultiplayer = onDisconnectMultiplayer,
                 onUpdateMyPlayerName = onUpdateMyPlayerName,
@@ -541,8 +541,8 @@ private fun ModeAndNfcCard(
     onStartHostMode: () -> Unit,
     onStartGuestMode: () -> Unit,
     onSelectTransportMode: (ConnectionTransportMode) -> Unit,
-    onConnectWifiDirectPeer: (WifiDirectPeer) -> Unit,
-    onRefreshWifiDirectPeers: () -> Unit,
+    onConnectNearbyPeer: (NearbyPeer) -> Unit,
+    onRefreshNearbyPeers: () -> Unit,
     onConnectHostManual: (String) -> Unit,
     onDisconnectMultiplayer: () -> Unit,
     onUpdateMyPlayerName: (String) -> Unit,
@@ -678,12 +678,12 @@ private fun ModeAndNfcCard(
                         modifier = Modifier.weight(1f)
                     )
                     FilterChip(
-                        selected = uiState.connectionTransportMode == ConnectionTransportMode.WIFI_DIRECT,
-                        onClick = { onSelectTransportMode(ConnectionTransportMode.WIFI_DIRECT) },
+                        selected = uiState.connectionTransportMode == ConnectionTransportMode.NEARBY_CONNECTIONS,
+                        onClick = { onSelectTransportMode(ConnectionTransportMode.NEARBY_CONNECTIONS) },
                         leadingIcon = {
                             Icon(Icons.Rounded.WifiTethering, contentDescription = null, modifier = Modifier.size(16.dp))
                         },
-                        label = { Text("Wi-Fi Direct") },
+                        label = { Text("Nearby") },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -713,7 +713,7 @@ private fun ModeAndNfcCard(
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
-                                    imageVector = if (uiState.connectionTransportMode == ConnectionTransportMode.WIFI_DIRECT) {
+                                    imageVector = if (uiState.connectionTransportMode == ConnectionTransportMode.NEARBY_CONNECTIONS) {
                                         Icons.Rounded.WifiTethering
                                     } else {
                                         Icons.Rounded.Nfc
@@ -771,9 +771,9 @@ private fun ModeAndNfcCard(
                             )
                         }
 
-                        // Wi-Fi Direct peer list on Guest
+                        // Nearby Connections peer list on Guest
                         if (uiState.isGuest && !uiState.isGuestConnected &&
-                            uiState.connectionTransportMode == ConnectionTransportMode.WIFI_DIRECT
+                            uiState.connectionTransportMode == ConnectionTransportMode.NEARBY_CONNECTIONS
                         ) {
                             Spacer(modifier = Modifier.height(10.dp))
                             Row(
@@ -782,11 +782,11 @@ private fun ModeAndNfcCard(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "近くの親機 (${uiState.wifiDirectPeers.size}台)",
+                                    text = "近くの親機 (${uiState.nearbyPeers.size}台)",
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
                                 )
                                 TextButton(
-                                    onClick = onRefreshWifiDirectPeers,
+                                    onClick = onRefreshNearbyPeers,
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
                                 ) {
                                     Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -794,9 +794,9 @@ private fun ModeAndNfcCard(
                                     Text("再検索", style = MaterialTheme.typography.labelSmall)
                                 }
                             }
-                            if (uiState.wifiDirectPeers.isEmpty()) {
+                            if (uiState.nearbyPeers.isEmpty()) {
                                 Text(
-                                    text = "親機が見つかりません。親機側で「Wi-Fi Direct」を選んでいるか確認するか、NFCでタッチしてください。",
+                                    text = "親機が見つかりません。親機側で「Nearby」を選んでいるか確認してね。",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     textAlign = TextAlign.Center
@@ -806,12 +806,12 @@ private fun ModeAndNfcCard(
                                     verticalArrangement = Arrangement.spacedBy(6.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    uiState.wifiDirectPeers.forEach { peer ->
+                                    uiState.nearbyPeers.forEach { peer ->
                                         FilledTonalButton(
-                                            onClick = { onConnectWifiDirectPeer(peer) },
+                                            onClick = { onConnectNearbyPeer(peer) },
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
-                                            Text("${peer.deviceName} に接続")
+                                            Text("${peer.endpointName} に接続")
                                         }
                                     }
                                 }
