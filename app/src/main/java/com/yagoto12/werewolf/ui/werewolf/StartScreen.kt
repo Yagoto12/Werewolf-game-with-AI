@@ -121,6 +121,8 @@ fun WerewolfStartScreen(
     onUpdateWerewolfCount: (Int) -> Unit,
     onUpdateSeerCount: (Int) -> Unit,
     onUpdatePsychicCount: (Int) -> Unit,
+    onUpdateHunterCount: (Int) -> Unit,
+    onUpdateMadmanCount: (Int) -> Unit,
     onUpdateHostMode: (GameHostMode) -> Unit,
     onUpdateCpuName: (Int, String) -> Unit,
     onResetCpuNames: () -> Unit,
@@ -325,6 +327,8 @@ fun WerewolfStartScreen(
                     onUpdateWerewolfCount = onUpdateWerewolfCount,
                     onUpdateSeerCount = onUpdateSeerCount,
                     onUpdatePsychicCount = onUpdatePsychicCount,
+                    onUpdateHunterCount = onUpdateHunterCount,
+                    onUpdateMadmanCount = onUpdateMadmanCount,
                     onUpdateHostMode = onUpdateHostMode
                 )
 
@@ -723,6 +727,8 @@ private fun GameSettingsCard(
     onUpdateWerewolfCount: (Int) -> Unit,
     onUpdateSeerCount: (Int) -> Unit,
     onUpdatePsychicCount: (Int) -> Unit,
+    onUpdateHunterCount: (Int) -> Unit,
+    onUpdateMadmanCount: (Int) -> Unit,
     onUpdateHostMode: (GameHostMode) -> Unit
 ) {
     Card(
@@ -750,16 +756,16 @@ private fun GameSettingsCard(
             Spacer(modifier = Modifier.height(12.dp))
 
             Text(
-                text = "人数（人間含む）",
+                text = "人数（人間含む・最大10人）",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(modifier = Modifier.height(4.dp))
             FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                listOf(5, 6, 7, 8).forEach { count ->
+                listOf(5, 6, 7, 8, 9, 10).forEach { count ->
                     FilterChip(
                         selected = config.safeTotalPlayers == count,
                         onClick = { onUpdateTotalPlayers(count) },
@@ -772,7 +778,7 @@ private fun GameSettingsCard(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(16.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -781,8 +787,8 @@ private fun GameSettingsCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(modifier = Modifier.height(4.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(1, 2).forEach { count ->
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        (1..config.maxWerewolfCount).forEach { count ->
                             FilterChip(
                                 selected = config.safeWerewolfCount == count,
                                 onClick = { onUpdateWerewolfCount(count) },
@@ -798,7 +804,7 @@ private fun GameSettingsCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(modifier = Modifier.height(4.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(0, 1).forEach { count ->
                             FilterChip(
                                 selected = config.safeSeerCount == count,
@@ -814,7 +820,7 @@ private fun GameSettingsCard(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(16.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -823,11 +829,53 @@ private fun GameSettingsCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(modifier = Modifier.height(4.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(0, 1).forEach { count ->
                             FilterChip(
                                 selected = config.safePsychicCount == count,
                                 onClick = { onUpdatePsychicCount(count) },
+                                label = { Text("${count}人") }
+                            )
+                        }
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "狩人",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(0, 1).forEach { count ->
+                            FilterChip(
+                                selected = config.safeHunterCount == count,
+                                onClick = { onUpdateHunterCount(count) },
+                                label = { Text("${count}人") }
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "狂人",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(0, 1).forEach { count ->
+                            FilterChip(
+                                selected = config.safeMadmanCount == count,
+                                onClick = { onUpdateMadmanCount(count) },
                                 label = { Text("${count}人") }
                             )
                         }
@@ -914,7 +962,7 @@ private fun AiLearningCard(
             Spacer(modifier = Modifier.height(6.dp))
 
             Text(
-                text = "初期知識：人狼道（初心者心得・占い師・霊能者・人狼）データセット習得済み。雑談・霊界発言を除き、戦術と口調を学習します。",
+                text = "初期知識：人狼道（初心者心得・占い師・霊能者・狩人・狂人・人狼）データセット習得済み。雑談・霊界発言を除き、戦術と口調を学習します。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f)
             )

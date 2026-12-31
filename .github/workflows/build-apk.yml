@@ -30,9 +30,9 @@ jobs:
       - name: Create Release and Upload APK
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.8.0
-          name: "v0.8.0 - 霊能者・人狼道データセット・ループ停止・ホスト選択・口調学習"
-          body: "雑談＆霊界発言の学習除外 / 戦術＋口調の学習 / 連呼・ループ検知＆停止 / プレイヤー平等な疑い＆投票 / ホスト選択（親機・AIの1人目） / 霊能者の追加 / 人狼道4ページデータセット組み込み (versionCode=9 / 上書き更新対応)"
+          tag_name: v0.9.0
+          name: "v0.9.0 - 狩人・狂人追加＆最大10人プレイ＆霊能者状況別CO"
+          body: "狩人（護衛・GJ）と狂人（白判定・人狼陣営・役職騙り・PP）の追加 / 人狼道 hunter & madman データセット組み込み / 霊能者の状況に応じたCO判定 / 最大10人（人狼最大3人）プレイ対応 (versionCode=10 / 上書き更新対応)"
           files: app/build/outputs/apk/debug/app-debug.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

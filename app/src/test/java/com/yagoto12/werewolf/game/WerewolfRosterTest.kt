@@ -220,10 +220,10 @@ class WerewolfRosterTest {
     @Test
     fun allSevenAiPlayersHaveDistinctThinkingProfiles() {
         val profiles = WerewolfRoster.AI_TEMPLATES.map { it.thinkingProfile }
-        assertEquals(7, profiles.size)
-        assertEquals(7, profiles.map { it.thinkingStyle }.toSet().size)
-        assertEquals(7, profiles.map { it.speechHabits }.toSet().size)
-        assertEquals(7, profiles.map { it.votingTendency }.toSet().size)
+        assertEquals(9, profiles.size)
+        assertEquals(9, profiles.map { it.thinkingStyle }.toSet().size)
+        assertEquals(9, profiles.map { it.speechHabits }.toSet().size)
+        assertEquals(9, profiles.map { it.votingTendency }.toSet().size)
     }
 
     @Test
@@ -241,8 +241,9 @@ class WerewolfRosterTest {
 
     @Test
     fun psychicRoleAssignmentSummaryWinnerAndCoSpeechWork() {
-        for (total in 5..8) {
-            for (wolves in 1..2) {
+        for (total in 5..10) {
+            val maxWolves = if (total >= 8) 3 else 2
+            for (wolves in 1..maxWolves) {
                 for (seers in 0..1) {
                     val config = GameConfig(
                         totalPlayers = total,
@@ -281,14 +282,18 @@ class WerewolfRosterTest {
     @Test
     fun knowledgeDatasetIncludesAllFourSourcesAndRoleSpecificGuidance() {
         val urls = WerewolfKnowledgeDataset.SOURCES.map { it.url }
-        assertEquals(4, urls.size)
+        assertEquals(6, urls.size)
         assertTrue(urls.contains("https://jinrodou.com/novice-knowledge/"))
         assertTrue(urls.contains("https://jinrodou.com/psychic/#toc6"))
         assertTrue(urls.contains("https://jinrodou.com/fortune-teller/"))
         assertTrue(urls.contains("https://jinrodou.com/wol/"))
+        assertTrue(urls.contains("https://jinrodou.com/hunter/"))
+        assertTrue(urls.contains("https://jinrodou.com/madman/"))
 
         assertTrue(WerewolfKnowledgeDataset.buildPromptKnowledge(Role.PSYCHIC).contains("霊能ローラー"))
         assertTrue(WerewolfKnowledgeDataset.buildPromptKnowledge(Role.SEER).contains("対抗CO"))
+        assertTrue(WerewolfKnowledgeDataset.buildPromptKnowledge(Role.HUNTER).contains("GJ"))
+        assertTrue(WerewolfKnowledgeDataset.buildPromptKnowledge(Role.MADMAN).contains("パワープレイ"))
         assertTrue(WerewolfKnowledgeDataset.buildPromptKnowledge(Role.WEREWOLF).contains("身内切り"))
         assertTrue(WerewolfKnowledgeDataset.buildPromptKnowledge(Role.VILLAGER).contains("残り吊り回数"))
     }
@@ -437,5 +442,175 @@ class WerewolfRosterTest {
         assertEquals(1, decoded.guestPsychicResults.size)
         assertEquals("アリス", decoded.guestPsychicResults.first().targetName)
         assertEquals("短くツッコむ口調", decoded.latestGameTone)
+    }
+
+    @Test
+    fun tenPlayerConfigAssignsHunterMadmanAndCountsMadmanAsHumanForParity() {
+        val config = GameConfig(
+            totalPlayers = 10,
+            werewolfCount = 2,
+            seerCount = 1,
+            psychicCount = 1,
+            hunterCount = 1,
+            madmanCount = 1
+        )
+        val players = WerewolfRoster.createPlayers(config, WerewolfRoster.DEFAULT_AI_NAMES, Random(99))
+        assertEquals(10, players.size)
+        assertEquals(1, players.count { it.isHuman })
+        assertEquals(9, players.count { !it.isHuman })
+        assertEquals(2, players.count { it.role == Role.WEREWOLF })
+        assertEquals(1, players.count { it.role == Role.SEER })
+        assertEquals(1, players.count { it.role == Role.PSYCHIC })
+        assertEquals(1, players.count { it.role == Role.HUNTER })
+        assertEquals(1, players.count { it.role == Role.MADMAN })
+        assertEquals(4, players.count { it.role == Role.VILLAGER })
+
+        assertTrue(config.roleSummary().contains("狂人 1人"))
+        assertTrue(config.roleSummary().contains("狩人 1人"))
+        assertFalse(Role.MADMAN.countsAsWerewolf)
+        assertTrue(Role.MADMAN.isWerewolfTeam)
+
+        // 1 wolf + 1 madman + 1 villager => parity is 1 wolf vs 2 non-wolves => game continues!
+        val threeAlive = listOf(
+            Player("w", "狼", false, "", Role.WEREWOLF, true),
+            Player("m", "狂", false, "", Role.MADMAN, true),
+            Player("v", "村", true, "", Role.VILLAGER, true)
+        )
+        assertNull(WerewolfRoster.checkWinner(threeAlive))
+
+        // 1 wolf + 1 madman => parity is 1 wolf vs 1 non-wolf => WEREWOLF wins!
+        val twoAlive = listOf(
+            Player("w", "狼", false, "", Role.WEREWOLF, true),
+            Player("m", "狂", false, "", Role.MADMAN, true)
+        )
+        assertEquals(Winner.WEREWOLF, WerewolfRoster.checkWinner(twoAlive))
+    }
+
+    @Test
+    fun shouldPsychicCoNowFollowsJinrodouConditionalRules() {
+        val day1Result: PsychicResult? = null
+        val day2Result = PsychicResult(day = 1, targetId = "ai_2", targetName = "ボブ", isWerewolf = false)
+
+        // Day 1 quiet -> stay hidden
+        assertEquals(
+            PsychicCoReason.NONE,
+            WerewolfRoster.shouldPsychicCoNow(
+                day = 1,
+                alreadyClaimed = false,
+                lastReportedDay = 0,
+                latestResult = day1Result,
+                hasCounterPsychicClaim = false,
+                isTargetedByBlackOrHeavySuspicion = false,
+                hasHunterInGame = true,
+                hasSeerBlackClaimOnAnyone = false,
+                daySpeechCount = 0
+            )
+        )
+
+        // Counter Psychic CO -> immediate counter-CO
+        assertEquals(
+            PsychicCoReason.COUNTER_CO,
+            WerewolfRoster.shouldPsychicCoNow(
+                day = 1,
+                alreadyClaimed = false,
+                lastReportedDay = 0,
+                latestResult = day1Result,
+                hasCounterPsychicClaim = true,
+                isTargetedByBlackOrHeavySuspicion = false,
+                hasHunterInGame = true,
+                hasSeerBlackClaimOnAnyone = false,
+                daySpeechCount = 1
+            )
+        )
+
+        // Targeted by black claim -> immediate avoidance CO
+        assertEquals(
+            PsychicCoReason.AVOIDANCE_CO,
+            WerewolfRoster.shouldPsychicCoNow(
+                day = 2,
+                alreadyClaimed = false,
+                lastReportedDay = 0,
+                latestResult = day2Result,
+                hasCounterPsychicClaim = false,
+                isTargetedByBlackOrHeavySuspicion = true,
+                hasHunterInGame = true,
+                hasSeerBlackClaimOnAnyone = true,
+                daySpeechCount = 0
+            )
+        )
+
+        // Day 2 with Hunter + Seer black claim + early turn -> briefly hold before CO
+        assertEquals(
+            PsychicCoReason.NONE,
+            WerewolfRoster.shouldPsychicCoNow(
+                day = 2,
+                alreadyClaimed = false,
+                lastReportedDay = 0,
+                latestResult = day2Result,
+                hasCounterPsychicClaim = false,
+                isTargetedByBlackOrHeavySuspicion = false,
+                hasHunterInGame = true,
+                hasSeerBlackClaimOnAnyone = true,
+                daySpeechCount = 0
+            )
+        )
+
+        // Day 2 without Hunter -> proactive CO to avoid silent death takeover
+        assertEquals(
+            PsychicCoReason.EARLY_PROACTIVE_CO,
+            WerewolfRoster.shouldPsychicCoNow(
+                day = 2,
+                alreadyClaimed = false,
+                lastReportedDay = 0,
+                latestResult = day2Result,
+                hasCounterPsychicClaim = false,
+                isTargetedByBlackOrHeavySuspicion = false,
+                hasHunterInGame = false,
+                hasSeerBlackClaimOnAnyone = true,
+                daySpeechCount = 0
+            )
+        )
+
+        // Already claimed with unreported fresh result -> report immediately
+        assertEquals(
+            PsychicCoReason.RESULT_REPORT,
+            WerewolfRoster.shouldPsychicCoNow(
+                day = 2,
+                alreadyClaimed = true,
+                lastReportedDay = 0,
+                latestResult = day2Result,
+                hasCounterPsychicClaim = false,
+                isTargetedByBlackOrHeavySuspicion = false,
+                hasHunterInGame = true,
+                hasSeerBlackClaimOnAnyone = true,
+                daySpeechCount = 0
+            )
+        )
+    }
+
+    @Test
+    fun multiplayerCodecEncodesHunterMadmanAndGuardResults() {
+        val encoded = MultiplayerCodec.encodeGuestState(
+            com.yagoto12.werewolf.net.GuestSyncState(
+                config = GameConfig(
+                    totalPlayers = 10,
+                    werewolfCount = 2,
+                    seerCount = 1,
+                    psychicCount = 1,
+                    hunterCount = 1,
+                    madmanCount = 1
+                ),
+                phase = GamePhase.DAY_DISCUSSION,
+                guestGuardResults = listOf(
+                    GuardResult(day = 1, targetId = "ai_1", targetName = "アリス", isGj = true)
+                )
+            )
+        )
+        val decoded = MultiplayerCodec.decodeGuestState(encoded)
+        assertEquals(10, decoded.config.safeTotalPlayers)
+        assertEquals(1, decoded.config.safeHunterCount)
+        assertEquals(1, decoded.config.safeMadmanCount)
+        assertEquals(1, decoded.guestGuardResults.size)
+        assertTrue(decoded.guestGuardResults.first().isGj)
     }
 }

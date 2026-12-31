@@ -102,6 +102,8 @@ fun WerewolfApp(
                 onUpdateWerewolfCount = { viewModel.updateWerewolfCount(it) },
                 onUpdateSeerCount = { viewModel.updateSeerCount(it) },
                 onUpdatePsychicCount = { viewModel.updatePsychicCount(it) },
+                onUpdateHunterCount = { viewModel.updateHunterCount(it) },
+                onUpdateMadmanCount = { viewModel.updateMadmanCount(it) },
                 onUpdateHostMode = { viewModel.updateHostMode(it) },
                 onUpdateCpuName = { index, name -> viewModel.updateCpuName(index, name) },
                 onResetCpuNames = { viewModel.resetCpuNames() },
@@ -132,6 +134,7 @@ fun WerewolfApp(
                 onMoveToVote = { viewModel.moveToVoting() },
                 onSubmitVote = { viewModel.submitVote(it) },
                 onSubmitSeerInspection = { viewModel.submitSeerInspection(it) },
+                onSubmitHunterGuard = { viewModel.submitHunterGuard(it) },
                 onSubmitNightAttack = { viewModel.submitNightAttack(it) },
                 onPlayAgain = { viewModel.startNewGame() }
             )
@@ -149,6 +152,7 @@ private fun WerewolfGameScreen(
     onMoveToVote: () -> Unit,
     onSubmitVote: (String) -> Unit,
     onSubmitSeerInspection: (String) -> Unit,
+    onSubmitHunterGuard: (String) -> Unit,
     onSubmitNightAttack: (String) -> Unit,
     onPlayAgain: () -> Unit
 ) {
@@ -195,10 +199,10 @@ private fun WerewolfGameScreen(
                                 text = "${myRole.displayName}$roleSuffix",
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                 color = when (myRole) {
-                                    Role.WEREWOLF -> MaterialTheme.colorScheme.error
+                                    Role.WEREWOLF, Role.MADMAN -> MaterialTheme.colorScheme.error
                                     Role.SEER -> MaterialTheme.colorScheme.tertiary
                                     Role.PSYCHIC -> MaterialTheme.colorScheme.secondary
-                                    Role.VILLAGER -> MaterialTheme.colorScheme.primary
+                                    Role.HUNTER, Role.VILLAGER -> MaterialTheme.colorScheme.primary
                                 }
                             )
                         }
@@ -377,10 +381,20 @@ private fun WerewolfGameScreen(
                                     )
                                 }
 
+                                NightSubPhase.HUMAN_HUNTER -> {
+                                    TargetSelectionPanel(
+                                        title = "今夜守る相手を選んでください",
+                                        candidates = uiState.alivePlayers.filter { it.id != myPlayerId },
+                                        actionLabel = "護衛",
+                                        accentType = SelectionAccent.PRIMARY,
+                                        onSelect = onSubmitHunterGuard
+                                    )
+                                }
+
                                 NightSubPhase.HUMAN_WEREWOLF -> {
                                     TargetSelectionPanel(
-                                        title = "今夜襲撃する村人陣営を選んでください",
-                                        candidates = uiState.alivePlayers.filter { !it.role.isWerewolfTeam },
+                                        title = "今夜襲撃する相手を選んでください",
+                                        candidates = uiState.alivePlayers.filter { !it.role.countsAsWerewolf },
                                         actionLabel = "襲撃",
                                         accentType = SelectionAccent.DANGER,
                                         onSelect = onSubmitNightAttack
@@ -413,7 +427,8 @@ private fun SecretInfoBanner(uiState: WerewolfUiState) {
     val fellows = uiState.fellowWerewolves
     val seerResults = uiState.mySeerResults
     val psychicResults = uiState.myPsychicResults
-    if (fellows.isEmpty() && seerResults.isEmpty() && psychicResults.isEmpty()) return
+    val guardResults = uiState.myGuardResults
+    if (fellows.isEmpty() && seerResults.isEmpty() && psychicResults.isEmpty() && guardResults.isEmpty()) return
 
     Column(
         modifier = Modifier
@@ -463,6 +478,20 @@ private fun SecretInfoBanner(uiState: WerewolfUiState) {
                 )
             }
         }
+        if (guardResults.isNotEmpty()) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.8f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "護衛記録: ${guardResults.joinToString(" / ") { it.formatShort() }}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                )
+            }
+        }
     }
 }
 
@@ -477,27 +506,29 @@ private fun RoleRevealView(
 ) {
     val role = myPlayer?.role ?: Role.VILLAGER
     val containerColor = when (role) {
-        Role.WEREWOLF -> MaterialTheme.colorScheme.errorContainer
+        Role.WEREWOLF, Role.MADMAN -> MaterialTheme.colorScheme.errorContainer
         Role.SEER -> MaterialTheme.colorScheme.tertiaryContainer
         Role.PSYCHIC -> MaterialTheme.colorScheme.secondaryContainer
-        Role.VILLAGER -> MaterialTheme.colorScheme.primaryContainer
+        Role.HUNTER, Role.VILLAGER -> MaterialTheme.colorScheme.primaryContainer
     }
     val badgeColor = when (role) {
-        Role.WEREWOLF -> MaterialTheme.colorScheme.error
+        Role.WEREWOLF, Role.MADMAN -> MaterialTheme.colorScheme.error
         Role.SEER -> MaterialTheme.colorScheme.tertiary
         Role.PSYCHIC -> MaterialTheme.colorScheme.secondary
-        Role.VILLAGER -> MaterialTheme.colorScheme.primary
+        Role.HUNTER, Role.VILLAGER -> MaterialTheme.colorScheme.primary
     }
     val iconColor = when (role) {
-        Role.WEREWOLF -> MaterialTheme.colorScheme.onError
+        Role.WEREWOLF, Role.MADMAN -> MaterialTheme.colorScheme.onError
         Role.SEER -> MaterialTheme.colorScheme.onTertiary
         Role.PSYCHIC -> MaterialTheme.colorScheme.onSecondary
-        Role.VILLAGER -> MaterialTheme.colorScheme.onPrimary
+        Role.HUNTER, Role.VILLAGER -> MaterialTheme.colorScheme.onPrimary
     }
     val icon = when (role) {
         Role.WEREWOLF -> Icons.Rounded.NightlightRound
+        Role.MADMAN -> Icons.Rounded.Warning
         Role.SEER -> Icons.Rounded.Visibility
         Role.PSYCHIC -> Icons.Rounded.Psychology
+        Role.HUNTER -> Icons.Rounded.AutoAwesome
         Role.VILLAGER -> Icons.Rounded.Person
     }
 
@@ -760,6 +791,32 @@ private fun GameLogList(
                     }
                 }
 
+                LogEntryType.GUARD_RESULT -> {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoAwesome,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = entry.text,
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                    }
+                }
+
                 LogEntryType.ELIMINATION -> {
                     Surface(
                         shape = RoundedCornerShape(14.dp),
@@ -987,10 +1044,10 @@ private fun GameOverView(
                             text = player.role.displayName,
                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                             color = when (player.role) {
-                                Role.WEREWOLF -> MaterialTheme.colorScheme.error
+                                Role.WEREWOLF, Role.MADMAN -> MaterialTheme.colorScheme.error
                                 Role.SEER -> MaterialTheme.colorScheme.tertiary
                                 Role.PSYCHIC -> MaterialTheme.colorScheme.secondary
-                                Role.VILLAGER -> MaterialTheme.colorScheme.primary
+                                Role.HUNTER, Role.VILLAGER -> MaterialTheme.colorScheme.primary
                             }
                         )
                     }

@@ -13,14 +13,27 @@ enum class Role(val displayName: String, val description: String) {
     ),
     PSYCHIC(
         displayName = "霊能者",
-        description = "前日に投票で追放された人が人狼か人間かを知ることができます。占い師の真偽を見抜く村の要です。"
+        description = "前日に投票で追放された人が人狼か人間かを知ることができます。状況に応じてCOし、占い師の真偽を見抜きます。"
+    ),
+    HUNTER(
+        displayName = "狩人",
+        description = "夜に自分以外の1人を人狼の襲撃から守ることができます。序盤は正体を隠して重要役職を守り抜きましょう。"
+    ),
+    MADMAN(
+        displayName = "狂人",
+        description = "人間扱い（占い結果は白）ですが人狼陣営です。役職騙りやミスリードで村を混乱させ、人狼の勝利を導きましょう。"
     ),
     VILLAGER(
         displayName = "村人",
         description = "議論と投票で人狼を見つけ出し、全員追放すれば村人陣営の勝利です。"
     );
 
+    /** True for roles that win with the werewolf side (including Madman). */
     val isWerewolfTeam: Boolean
+        get() = this == WEREWOLF || this == MADMAN
+
+    /** True only for actual werewolves (parity count, Seer/Psychic black result, attack immunity). */
+    val countsAsWerewolf: Boolean
         get() = this == WEREWOLF
 }
 
@@ -46,20 +59,34 @@ data class GameConfig(
     val werewolfCount: Int = 1,
     val seerCount: Int = 1,
     val psychicCount: Int = 0,
+    val hunterCount: Int = 0,
+    val madmanCount: Int = 0,
     val hostMode: GameHostMode = GameHostMode.PARENT_DEVICE
 ) {
-    val safeTotalPlayers: Int get() = totalPlayers.coerceIn(5, 8)
-    val safeWerewolfCount: Int get() = werewolfCount.coerceIn(1, 2)
+    val safeTotalPlayers: Int get() = totalPlayers.coerceIn(5, 10)
+    val maxWerewolfCount: Int get() = if (safeTotalPlayers >= 8) 3 else 2
+    val safeWerewolfCount: Int get() = werewolfCount.coerceIn(1, maxWerewolfCount)
     val safeSeerCount: Int get() = seerCount.coerceIn(0, 1)
     val safePsychicCount: Int get() = psychicCount.coerceIn(0, 1)
+    val safeHunterCount: Int get() = hunterCount.coerceIn(0, 1)
+    val safeMadmanCount: Int get() = madmanCount.coerceIn(0, 1)
     val villagerCount: Int
-        get() = (safeTotalPlayers - safeWerewolfCount - safeSeerCount - safePsychicCount).coerceAtLeast(1)
+        get() = (
+            safeTotalPlayers -
+                safeWerewolfCount -
+                safeSeerCount -
+                safePsychicCount -
+                safeHunterCount -
+                safeMadmanCount
+            ).coerceAtLeast(1)
 
     fun roleSummary(): String {
         val parts = mutableListOf<String>()
         parts.add("人狼 ${safeWerewolfCount}人")
+        if (safeMadmanCount > 0) parts.add("狂人 ${safeMadmanCount}人")
         if (safeSeerCount > 0) parts.add("占い師 ${safeSeerCount}人")
         if (safePsychicCount > 0) parts.add("霊能者 ${safePsychicCount}人")
+        if (safeHunterCount > 0) parts.add("狩人 ${safeHunterCount}人")
         parts.add("村人 ${villagerCount}人")
         return parts.joinToString(" / ")
     }
@@ -78,6 +105,7 @@ enum class GamePhase {
 enum class NightSubPhase {
     NONE,
     HUMAN_SEER,
+    HUMAN_HUNTER,
     HUMAN_WEREWOLF,
     WAITING_PARTNER,
     AI_PROCESSING
@@ -92,6 +120,14 @@ enum class Winner(val title: String, val subtitle: String) {
         title = "人狼陣営の勝利！",
         subtitle = "村は人狼に支配されてしまいました。"
     )
+}
+
+enum class PsychicCoReason {
+    NONE,
+    COUNTER_CO,
+    AVOIDANCE_CO,
+    RESULT_REPORT,
+    EARLY_PROACTIVE_CO
 }
 
 data class AiThinkingProfile(
@@ -145,6 +181,18 @@ data class PsychicResult(
     }
 }
 
+data class GuardResult(
+    val day: Int,
+    val targetId: String,
+    val targetName: String,
+    val isGj: Boolean
+) {
+    fun formatShort(): String {
+        val label = if (isGj) "護衛成功(GJ!)" else "襲撃なし"
+        return "${day}日目夜: $targetName → 【$label】"
+    }
+}
+
 data class SpeechPacing(
     val delayMs: Long,
     val isQuickInterjection: Boolean
@@ -156,7 +204,8 @@ enum class LogEntryType {
     VOTE,
     ELIMINATION,
     SEER_RESULT,
-    PSYCHIC_RESULT
+    PSYCHIC_RESULT,
+    GUARD_RESULT
 }
 
 data class GameLogEntry(
@@ -264,6 +313,32 @@ object WerewolfRoster {
                 votingTendency = "盤面計算上、最も人狼である確率が高いラインの人に投票する。",
                 temperature = 0.72
             )
+        ),
+        Player(
+            id = "ai_8",
+            name = "ヘンリー",
+            isHuman = false,
+            personality = "口数は少なめだが一撃が重い職人気質。投票行動の変化を見逃さない。",
+            avatarColorIndex = 8,
+            thinkingProfile = AiThinkingProfile(
+                thinkingStyle = "言葉よりも「誰が誰に投票したか」「急に意見を変えたのは誰か」という行動の一貫性を重視して推理する。",
+                speechHabits = "「さっきと意見変わったよね」「俺が気になるのは〜」「シンプルにそこじゃない？」",
+                votingTendency = "議論中と言動がズレた人や、投票先をコロコロ変える人に投票する。",
+                temperature = 0.75
+            )
+        ),
+        Player(
+            id = "ai_9",
+            name = "アイリス",
+            isHuman = false,
+            personality = "勢いと記憶力で場のラインを繋ぐ情報通。誰が誰を庇ったかをすぐ覚える。",
+            avatarColorIndex = 9,
+            thinkingProfile = AiThinkingProfile(
+                thinkingStyle = "過去の発言と人間関係のライン（「AがBを庇った」「Cだけ話題を変えた」）を記憶し、セットで人外を探す。",
+                speechHabits = "「あれ、さっき庇ってなかった？」「ライン見えてきたかも！」「今の反応ちょっと引っかかったな」",
+                votingTendency = "偽っぽく見える相手と不自然にラインが繋がっている人に投票する。",
+                temperature = 0.88
+            )
         )
     )
 
@@ -297,8 +372,49 @@ object WerewolfRoster {
     }
 
     /**
-     * Ensures that when an AI Psychic does their Day 2+ morning CO or report, the speech
-     * unmistakably shares the executed player's result (and "霊能" on initial CO).
+     * Decides whether an AI Psychic should CO right now based on jinrodou.com/psychic/:
+     * - Already claimed + fresh execution result -> report immediately
+     * - Counter Psychic CO appeared -> immediate counter-CO
+     * - Accused as werewolf/black -> immediate avoidance CO
+     * - Day 2+ with fresh result and no counter -> early proactive CO (or slight delay when Hunter exists)
+     */
+    fun shouldPsychicCoNow(
+        day: Int,
+        alreadyClaimed: Boolean,
+        lastReportedDay: Int,
+        latestResult: PsychicResult?,
+        hasCounterPsychicClaim: Boolean,
+        isTargetedByBlackOrHeavySuspicion: Boolean,
+        hasHunterInGame: Boolean,
+        hasSeerBlackClaimOnAnyone: Boolean,
+        daySpeechCount: Int
+    ): PsychicCoReason {
+        if (alreadyClaimed) {
+            return if (latestResult != null && lastReportedDay < latestResult.day) {
+                PsychicCoReason.RESULT_REPORT
+            } else {
+                PsychicCoReason.NONE
+            }
+        }
+        if (hasCounterPsychicClaim) {
+            return PsychicCoReason.COUNTER_CO
+        }
+        if (isTargetedByBlackOrHeavySuspicion) {
+            return PsychicCoReason.AVOIDANCE_CO
+        }
+        if (day >= 2 && latestResult != null) {
+            // If no Hunter exists, hiding risks silent death and takeover -> CO proactively.
+            // If Hunter exists and a Seer gave a black claim, wait 1 turn or CO to request protection.
+            if (!hasHunterInGame || !hasSeerBlackClaimOnAnyone || daySpeechCount >= 2) {
+                return PsychicCoReason.EARLY_PROACTIVE_CO
+            }
+        }
+        return PsychicCoReason.NONE
+    }
+
+    /**
+     * Ensures that when an AI Psychic does a CO or result report, the speech
+     * unmistakably declares "霊能" (on initial CO) and shares the executed player's result if available.
      */
     fun ensurePsychicCoSpeech(
         rawSpeech: String,
@@ -306,7 +422,13 @@ object WerewolfRoster {
         alreadyClaimed: Boolean
     ): String {
         val trimmed = rawSpeech.trim()
-        if (latestResult == null) return trimmed
+        if (latestResult == null) {
+            if (alreadyClaimed || trimmed.contains("霊能") || trimmed.contains("霊媒")) {
+                return trimmed
+            }
+            val prefix = "【霊能CO】私が本物の霊能者だよ！"
+            return if (trimmed.isEmpty()) prefix else "$prefix $trimmed"
+        }
 
         val mentionsPsychic = alreadyClaimed ||
             trimmed.contains("霊能") || trimmed.contains("霊媒")
@@ -333,8 +455,8 @@ object WerewolfRoster {
     }
 
     private val INTERJECTION_KEYWORDS = listOf(
-        "占い師", "占った", "霊能", "霊能者", "霊能CO", "人狼", "怪しい", "嘘", "うそ", "違う", "いや",
-        "まじ", "マジ", "黒", "白", "CO", "？", "?"
+        "占い師", "占った", "霊能", "霊能者", "霊能CO", "狩人", "護衛", "GJ", "狂人", "PP",
+        "人狼", "怪しい", "嘘", "うそ", "違う", "いや", "まじ", "マジ", "黒", "白", "CO", "？", "?"
     )
 
     fun resolveAiNames(customNames: List<String>): List<String> {
@@ -353,7 +475,7 @@ object WerewolfRoster {
         includeGuest: Boolean = false
     ): List<String> {
         val humanCount = if (includeGuest) 2 else 1
-        val aiCount = (totalPlayers.coerceIn(5, 8) - humanCount).coerceIn(1, AI_TEMPLATES.size)
+        val aiCount = (totalPlayers.coerceIn(5, 10) - humanCount).coerceIn(1, AI_TEMPLATES.size)
         return resolveAiNames(customNames).take(aiCount)
     }
 
@@ -401,18 +523,24 @@ object WerewolfRoster {
         val basePlayers = humans + ais
 
         val indices = basePlayers.indices.shuffled(random)
-        val werewolfIndices = indices.take(config.safeWerewolfCount).toSet()
-        val seerIndices = indices.drop(config.safeWerewolfCount).take(config.safeSeerCount).toSet()
-        val psychicIndices = indices
-            .drop(config.safeWerewolfCount + config.safeSeerCount)
-            .take(config.safePsychicCount)
-            .toSet()
+        var cursor = 0
+        val werewolfIndices = indices.subList(cursor, (cursor + config.safeWerewolfCount).coerceAtMost(indices.size)).toSet()
+        cursor = (cursor + config.safeWerewolfCount).coerceAtMost(indices.size)
+        val seerIndices = indices.subList(cursor, (cursor + config.safeSeerCount).coerceAtMost(indices.size)).toSet()
+        cursor = (cursor + config.safeSeerCount).coerceAtMost(indices.size)
+        val psychicIndices = indices.subList(cursor, (cursor + config.safePsychicCount).coerceAtMost(indices.size)).toSet()
+        cursor = (cursor + config.safePsychicCount).coerceAtMost(indices.size)
+        val hunterIndices = indices.subList(cursor, (cursor + config.safeHunterCount).coerceAtMost(indices.size)).toSet()
+        cursor = (cursor + config.safeHunterCount).coerceAtMost(indices.size)
+        val madmanIndices = indices.subList(cursor, (cursor + config.safeMadmanCount).coerceAtMost(indices.size)).toSet()
 
         return basePlayers.mapIndexed { index, player ->
             val role = when (index) {
                 in werewolfIndices -> Role.WEREWOLF
                 in seerIndices -> Role.SEER
                 in psychicIndices -> Role.PSYCHIC
+                in hunterIndices -> Role.HUNTER
+                in madmanIndices -> Role.MADMAN
                 else -> Role.VILLAGER
             }
             player.copy(role = role, isAlive = true)
@@ -428,11 +556,12 @@ object WerewolfRoster {
     }
 
     fun checkWinner(players: List<Player>): Winner? {
-        val aliveWerewolves = players.count { it.isAlive && it.role == Role.WEREWOLF }
-        val aliveVillageTeam = players.count { it.isAlive && !it.role.isWerewolfTeam }
+        val aliveWerewolves = players.count { it.isAlive && it.role.countsAsWerewolf }
+        // Madman counts as human/village side for parity checks (jinrodou.com/madman/).
+        val aliveNonWerewolves = players.count { it.isAlive && !it.role.countsAsWerewolf }
         return when {
             aliveWerewolves == 0 -> Winner.VILLAGERS
-            aliveWerewolves >= aliveVillageTeam -> Winner.WEREWOLF
+            aliveWerewolves >= aliveNonWerewolves -> Winner.WEREWOLF
             else -> null
         }
     }

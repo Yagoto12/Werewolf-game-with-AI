@@ -47,6 +47,8 @@ object AiLearningLogic {
     val INITIAL_TACTICS = WerewolfKnowledgeDataset.NOVICE_RULES +
         WerewolfKnowledgeDataset.FORTUNE_TELLER_RULES +
         WerewolfKnowledgeDataset.PSYCHIC_RULES +
+        WerewolfKnowledgeDataset.HUNTER_RULES +
+        WerewolfKnowledgeDataset.MADMAN_RULES +
         WerewolfKnowledgeDataset.WEREWOLF_RULES
 
     private val SPIRIT_SECTION_HEADERS = listOf(
@@ -64,7 +66,8 @@ object AiLearningLogic {
         "人狼", "狼", "村人", "村", "占い", "霊能", "霊媒", "CO", "co", "黒", "白",
         "○", "●", "◯", "吊", "投票", "怪し", "疑", "噛", "襲撃", "ライン", "グレー",
         "真", "偽", "潜伏", "対抗", "ローラー", "ロラ", "確定", "視点", "矛盾", "護衛",
-        "狩人", "狂人", "役職", "追放", "議論", "推理", "盤面", "進行", "騙り", "偽物", "本物"
+        "狩人", "騎士", "GJ", "gj", "狂人", "PP", "pp", "パワープレイ",
+        "役職", "追放", "議論", "推理", "盤面", "進行", "騙り", "偽物", "本物"
     )
     private val SMALL_TALK_WORDS = listOf(
         "よろしく", "よろ", "お疲れ", "おつ", "乙", "ありがとう", "あり", "おはよう", "おは",
@@ -145,6 +148,7 @@ object AiLearningLogic {
             when (entry.type) {
                 LogEntryType.SEER_RESULT,
                 LogEntryType.PSYCHIC_RESULT,
+                LogEntryType.GUARD_RESULT,
                 LogEntryType.SYSTEM -> Unit
 
                 LogEntryType.VOTE -> {

@@ -6,6 +6,7 @@ import com.yagoto12.werewolf.game.GameConfig
 import com.yagoto12.werewolf.game.GameHostMode
 import com.yagoto12.werewolf.game.GameLogEntry
 import com.yagoto12.werewolf.game.GamePhase
+import com.yagoto12.werewolf.game.GuardResult
 import com.yagoto12.werewolf.game.LogEntryType
 import com.yagoto12.werewolf.game.NightSubPhase
 import com.yagoto12.werewolf.game.Player
@@ -35,6 +36,7 @@ data class GuestSyncState(
     val logs: List<GameLogEntry> = emptyList(),
     val guestSeerResults: List<SeerResult> = emptyList(),
     val guestPsychicResults: List<PsychicResult> = emptyList(),
+    val guestGuardResults: List<GuardResult> = emptyList(),
     val isAiThinking: Boolean = false,
     val activeSpeakerName: String? = null,
     val guestHasVoted: Boolean = false,
@@ -94,6 +96,8 @@ object MultiplayerCodec {
             put("werewolfCount", state.config.safeWerewolfCount)
             put("seerCount", state.config.safeSeerCount)
             put("psychicCount", state.config.safePsychicCount)
+            put("hunterCount", state.config.safeHunterCount)
+            put("madmanCount", state.config.safeMadmanCount)
             put("hostMode", state.config.hostMode.name)
             put("phase", state.phase.name)
             put("nightSubPhase", state.nightSubPhase.name)
@@ -155,6 +159,17 @@ object MultiplayerCodec {
                     })
                 }
             })
+
+            put("guestGuardResults", JSONArray().apply {
+                state.guestGuardResults.forEach { r ->
+                    put(JSONObject().apply {
+                        put("day", r.day)
+                        put("targetId", r.targetId)
+                        put("targetName", r.targetName)
+                        put("isGj", r.isGj)
+                    })
+                }
+            })
         }
     }
 
@@ -166,6 +181,8 @@ object MultiplayerCodec {
             werewolfCount = obj.optInt("werewolfCount", 1),
             seerCount = obj.optInt("seerCount", 1),
             psychicCount = obj.optInt("psychicCount", 0),
+            hunterCount = obj.optInt("hunterCount", 0),
+            madmanCount = obj.optInt("madmanCount", 0),
             hostMode = hostMode
         )
         val phase = runCatching { GamePhase.valueOf(obj.optString("phase")) }
@@ -242,6 +259,21 @@ object MultiplayerCodec {
             }
         }
 
+        val guardArr = obj.optJSONArray("guestGuardResults") ?: JSONArray()
+        val guardResults = buildList {
+            for (i in 0 until guardArr.length()) {
+                val r = guardArr.optJSONObject(i) ?: continue
+                add(
+                    GuardResult(
+                        day = r.optInt("day", 1),
+                        targetId = r.optString("targetId"),
+                        targetName = r.optString("targetName"),
+                        isGj = r.optBoolean("isGj", false)
+                    )
+                )
+            }
+        }
+
         return GuestSyncState(
             config = config,
             phase = phase,
@@ -251,6 +283,7 @@ object MultiplayerCodec {
             logs = logs,
             guestSeerResults = seerResults,
             guestPsychicResults = psychicResults,
+            guestGuardResults = guardResults,
             isAiThinking = obj.optBoolean("isAiThinking", false),
             activeSpeakerName = obj.optString("activeSpeakerName").takeIf { it.isNotBlank() },
             guestHasVoted = obj.optBoolean("guestHasVoted", false),
