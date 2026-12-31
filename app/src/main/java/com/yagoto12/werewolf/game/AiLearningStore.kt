@@ -49,6 +49,8 @@ object AiLearningLogic {
         WerewolfKnowledgeDataset.PSYCHIC_RULES +
         WerewolfKnowledgeDataset.HUNTER_RULES +
         WerewolfKnowledgeDataset.MADMAN_RULES +
+        WerewolfKnowledgeDataset.BAKER_RULES +
+        WerewolfKnowledgeDataset.LOVER_RULES +
         WerewolfKnowledgeDataset.WEREWOLF_RULES
 
     private val SPIRIT_SECTION_HEADERS = listOf(
@@ -67,6 +69,7 @@ object AiLearningLogic {
         "○", "●", "◯", "吊", "投票", "怪し", "疑", "噛", "襲撃", "ライン", "グレー",
         "真", "偽", "潜伏", "対抗", "ローラー", "ロラ", "確定", "視点", "矛盾", "護衛",
         "狩人", "騎士", "GJ", "gj", "狂人", "PP", "pp", "パワープレイ",
+        "パン屋", "パン", "恋人", "後追い", "相方",
         "役職", "追放", "議論", "推理", "盤面", "進行", "騙り", "偽物", "本物"
     )
     private val SMALL_TALK_WORDS = listOf(
@@ -149,6 +152,7 @@ object AiLearningLogic {
                 LogEntryType.SEER_RESULT,
                 LogEntryType.PSYCHIC_RESULT,
                 LogEntryType.GUARD_RESULT,
+                LogEntryType.BAKER_NOTICE,
                 LogEntryType.SYSTEM -> Unit
 
                 LogEntryType.VOTE -> {
@@ -339,6 +343,9 @@ object AiLearningLogic {
             }
             Winner.WEREWOLF -> {
                 "人狼（$wolfText）が${totalDays}日目で逃げ切り勝利。村人は残り吊り回数とライン整理、人狼は視点漏れの防止が強い。"
+            }
+            Winner.LOVERS -> {
+                "恋人陣営が${totalDays}日目まで2人とも生き残って逆転勝利！露骨に庇わず自然に盤面を誘導した動きが効いた。"
             }
         }
     }

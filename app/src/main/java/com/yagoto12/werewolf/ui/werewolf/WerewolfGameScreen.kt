@@ -1,5 +1,10 @@
 package com.yagoto12.werewolf.ui.werewolf
 
+import android.content.Context
+import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,6 +18,7 @@ import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -31,12 +37,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.HowToVote
 import androidx.compose.material.icons.rounded.NightlightRound
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Psychology
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
@@ -63,6 +71,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -73,6 +82,7 @@ import com.yagoto12.werewolf.game.GameHostMode
 import com.yagoto12.werewolf.game.GameLogEntry
 import com.yagoto12.werewolf.game.GamePhase
 import com.yagoto12.werewolf.game.LogEntryType
+import com.yagoto12.werewolf.game.NightChatChannel
 import com.yagoto12.werewolf.game.NightSubPhase
 import com.yagoto12.werewolf.game.Player
 import com.yagoto12.werewolf.game.Role
@@ -107,6 +117,8 @@ fun WerewolfApp(
                 onUpdatePsychicCount = { viewModel.updatePsychicCount(it) },
                 onUpdateHunterCount = { viewModel.updateHunterCount(it) },
                 onUpdateMadmanCount = { viewModel.updateMadmanCount(it) },
+                onUpdateBakerCount = { viewModel.updateBakerCount(it) },
+                onUpdateLoversCount = { viewModel.updateLoversCount(it) },
                 onUpdateHostMode = { viewModel.updateHostMode(it) },
                 onUpdateCpuName = { index, name -> viewModel.updateCpuName(index, name) },
                 onResetCpuNames = { viewModel.resetCpuNames() },
@@ -139,8 +151,33 @@ fun WerewolfApp(
                 onSubmitSeerInspection = { viewModel.submitSeerInspection(it) },
                 onSubmitHunterGuard = { viewModel.submitHunterGuard(it) },
                 onSubmitNightAttack = { viewModel.submitNightAttack(it) },
+                onSendNightChat = { viewModel.sendNightChatMessage(it) },
+                onRequestNightExtension = { viewModel.requestNightChatExtension() },
+                onSelectNightTarget = { viewModel.selectNightChatTarget(it) },
                 onPlayAgain = { viewModel.startNewGame() }
             )
+        }
+    }
+}
+
+private fun triggerNightSelectionVibration(context: Context) {
+    runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val vm = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+            vm?.defaultVibrator?.vibrate(
+                VibrationEffect.createWaveform(longArrayOf(0, 220, 120, 260), -1)
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            val vibrator = context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                vibrator?.vibrate(
+                    VibrationEffect.createWaveform(longArrayOf(0, 220, 120, 260), -1)
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                vibrator?.vibrate(350L)
+            }
         }
     }
 }
@@ -157,10 +194,25 @@ private fun WerewolfGameScreen(
     onSubmitSeerInspection: (String) -> Unit,
     onSubmitHunterGuard: (String) -> Unit,
     onSubmitNightAttack: (String) -> Unit,
+    onSendNightChat: (String) -> Unit,
+    onRequestNightExtension: () -> Unit,
+    onSelectNightTarget: (String) -> Unit,
     onPlayAgain: () -> Unit
 ) {
     var inputText by rememberSaveable { mutableStateOf("") }
+    var nightInputText by rememberSaveable { mutableStateOf("") }
     val myPlayerId = uiState.myPlayerId
+    val context = LocalContext.current
+
+    // Vibrate device when night secret chat reaches 10 seconds remaining
+    LaunchedEffect(uiState.nightVibrateTrigger) {
+        if (uiState.nightVibrateTrigger > 0 &&
+            uiState.phase == GamePhase.NIGHT_ACTION &&
+            uiState.nightSubPhase == NightSubPhase.NIGHT_CHAT
+        ) {
+            triggerNightSelectionVibration(context)
+        }
+    }
 
     Surface(
         color = MaterialTheme.colorScheme.surface,
@@ -203,9 +255,9 @@ private fun WerewolfGameScreen(
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                 color = when (myRole) {
                                     Role.WEREWOLF, Role.MADMAN -> MaterialTheme.colorScheme.error
-                                    Role.SEER -> MaterialTheme.colorScheme.tertiary
+                                    Role.SEER, Role.LOVER -> MaterialTheme.colorScheme.tertiary
                                     Role.PSYCHIC -> MaterialTheme.colorScheme.secondary
-                                    Role.HUNTER, Role.VILLAGER -> MaterialTheme.colorScheme.primary
+                                    Role.HUNTER, Role.BAKER, Role.VILLAGER -> MaterialTheme.colorScheme.primary
                                 }
                             )
                         }
@@ -238,6 +290,7 @@ private fun WerewolfGameScreen(
                     RoleRevealView(
                         myPlayer = uiState.myPlayer,
                         fellowWerewolves = uiState.fellowWerewolves,
+                        fellowLovers = uiState.fellowLovers,
                         isGuest = uiState.isGuest,
                         hostMode = uiState.config.hostMode,
                         hostName = uiState.gameHostName,
@@ -280,7 +333,7 @@ private fun WerewolfGameScreen(
                             CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "${uiState.activeSpeakerName ?: "AI"} …（いつでも割り込み送信OK）",
+                                text = "${uiState.activeSpeakerName ?: "AI"} が発言中…（送信してもAI生成は止まりません）",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -404,9 +457,24 @@ private fun WerewolfGameScreen(
                                     )
                                 }
 
+                                NightSubPhase.NIGHT_CHAT -> {
+                                    NightSecretChatPanel(
+                                        uiState = uiState,
+                                        inputText = nightInputText,
+                                        onInputChange = { nightInputText = it },
+                                        onSend = {
+                                            val msg = nightInputText
+                                            nightInputText = ""
+                                            onSendNightChat(msg)
+                                        },
+                                        onRequestExtension = onRequestNightExtension,
+                                        onSelectTarget = onSelectNightTarget
+                                    )
+                                }
+
                                 NightSubPhase.WAITING_PARTNER -> {
                                     Text(
-                                        text = "夜が更けています…（もう1人のプレイヤーの行動待ち）",
+                                        text = "夜が更けています…（他の役職が秘密の相談・行動中）",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.padding(14.dp)
@@ -428,10 +496,11 @@ private fun WerewolfGameScreen(
 @Composable
 private fun SecretInfoBanner(uiState: WerewolfUiState) {
     val fellows = uiState.fellowWerewolves
+    val lovers = uiState.fellowLovers
     val seerResults = uiState.mySeerResults
     val psychicResults = uiState.myPsychicResults
     val guardResults = uiState.myGuardResults
-    if (fellows.isEmpty() && seerResults.isEmpty() && psychicResults.isEmpty() && guardResults.isEmpty()) return
+    if (fellows.isEmpty() && lovers.isEmpty() && seerResults.isEmpty() && psychicResults.isEmpty() && guardResults.isEmpty()) return
 
     Column(
         modifier = Modifier
@@ -449,6 +518,20 @@ private fun SecretInfoBanner(uiState: WerewolfUiState) {
                     text = "仲間の人狼: ${fellows.joinToString("・") { "${it.name}(${if (it.isAlive) "生存" else "脱落"})" }}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                )
+            }
+        }
+        if (lovers.isNotEmpty()) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.85f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "💘 恋人パートナー: ${lovers.joinToString("・") { "${it.name}(${if (it.isAlive) "生存" else "脱落"})" }}",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onTertiaryContainer,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                 )
             }
@@ -502,6 +585,7 @@ private fun SecretInfoBanner(uiState: WerewolfUiState) {
 private fun RoleRevealView(
     myPlayer: Player?,
     fellowWerewolves: List<Player>,
+    fellowLovers: List<Player>,
     isGuest: Boolean,
     hostMode: GameHostMode,
     hostName: String,
@@ -510,21 +594,21 @@ private fun RoleRevealView(
     val role = myPlayer?.role ?: Role.VILLAGER
     val containerColor = when (role) {
         Role.WEREWOLF, Role.MADMAN -> MaterialTheme.colorScheme.errorContainer
-        Role.SEER -> MaterialTheme.colorScheme.tertiaryContainer
+        Role.SEER, Role.LOVER -> MaterialTheme.colorScheme.tertiaryContainer
         Role.PSYCHIC -> MaterialTheme.colorScheme.secondaryContainer
-        Role.HUNTER, Role.VILLAGER -> MaterialTheme.colorScheme.primaryContainer
+        Role.HUNTER, Role.BAKER, Role.VILLAGER -> MaterialTheme.colorScheme.primaryContainer
     }
     val badgeColor = when (role) {
         Role.WEREWOLF, Role.MADMAN -> MaterialTheme.colorScheme.error
-        Role.SEER -> MaterialTheme.colorScheme.tertiary
+        Role.SEER, Role.LOVER -> MaterialTheme.colorScheme.tertiary
         Role.PSYCHIC -> MaterialTheme.colorScheme.secondary
-        Role.HUNTER, Role.VILLAGER -> MaterialTheme.colorScheme.primary
+        Role.HUNTER, Role.BAKER, Role.VILLAGER -> MaterialTheme.colorScheme.primary
     }
     val iconColor = when (role) {
         Role.WEREWOLF, Role.MADMAN -> MaterialTheme.colorScheme.onError
-        Role.SEER -> MaterialTheme.colorScheme.onTertiary
+        Role.SEER, Role.LOVER -> MaterialTheme.colorScheme.onTertiary
         Role.PSYCHIC -> MaterialTheme.colorScheme.onSecondary
-        Role.HUNTER, Role.VILLAGER -> MaterialTheme.colorScheme.onPrimary
+        Role.HUNTER, Role.BAKER, Role.VILLAGER -> MaterialTheme.colorScheme.onPrimary
     }
     val icon = when (role) {
         Role.WEREWOLF -> Icons.Rounded.NightlightRound
@@ -532,6 +616,8 @@ private fun RoleRevealView(
         Role.SEER -> Icons.Rounded.Visibility
         Role.PSYCHIC -> Icons.Rounded.Psychology
         Role.HUNTER -> Icons.Rounded.AutoAwesome
+        Role.BAKER -> Icons.Rounded.AutoAwesome
+        Role.LOVER -> Icons.Rounded.Favorite
         Role.VILLAGER -> Icons.Rounded.Person
     }
 
@@ -588,6 +674,19 @@ private fun RoleRevealView(
                     ) {
                         Text(
                             text = "仲間の人狼: ${fellowWerewolves.joinToString("・") { it.name }}",
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                        )
+                    }
+                }
+                if (fellowLovers.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f)
+                    ) {
+                        Text(
+                            text = "💘 あなたの恋人: ${fellowLovers.joinToString("・") { it.name }}",
                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
                         )
@@ -742,6 +841,21 @@ private fun GameLogList(
                     }
                 }
 
+                LogEntryType.BAKER_NOTICE -> {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = entry.text,
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                        )
+                    }
+                }
+
                 LogEntryType.SEER_RESULT -> {
                     Surface(
                         shape = RoundedCornerShape(14.dp),
@@ -890,6 +1004,235 @@ private fun GameLogList(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun NightSecretChatPanel(
+    uiState: WerewolfUiState,
+    inputText: String,
+    onInputChange: (String) -> Unit,
+    onSend: () -> Unit,
+    onRequestExtension: () -> Unit,
+    onSelectTarget: (String) -> Unit
+) {
+    val channel = uiState.nightChatChannel ?: return
+    val isWolfChannel = channel == NightChatChannel.WEREWOLF
+    val isUrgent = uiState.nightTimerSeconds <= 10
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(uiState.nightChatMessages.size) {
+        if (uiState.nightChatMessages.isNotEmpty()) {
+            listState.animateScrollToItem(uiState.nightChatMessages.lastIndex)
+        }
+    }
+
+    val containerColor = if (isWolfChannel) {
+        MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.25f)
+    } else {
+        MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.30f)
+    }
+
+    Surface(
+        color = containerColor,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = if (isWolfChannel) Icons.Rounded.NightlightRound else Icons.Rounded.Favorite,
+                        contentDescription = null,
+                        tint = if (isWolfChannel) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.tertiary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (isWolfChannel) "人狼の秘密チャット" else "恋人の秘密チャット",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (isUrgent) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primaryContainer
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Timer,
+                                contentDescription = null,
+                                tint = if (isUrgent) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "残り ${uiState.nightTimerSeconds}秒",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = if (isUrgent) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                    }
+                    if (!uiState.nightExtensionUsed) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        FilledTonalButton(
+                            onClick = onRequestExtension,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            modifier = Modifier.height(30.dp)
+                        ) {
+                            Text("+30秒延長", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            // Private Night Chat Messages
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 90.dp, max = 160.dp)
+            ) {
+                if (uiState.nightChatMessages.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (isWolfChannel) {
+                                "仲間の人狼と襲撃先や作戦を相談しよう！（残り10秒で対象選択が解放されます）"
+                            } else {
+                                "恋人と明日の立ち回りを相談しよう！（残り10秒で対象選択が解放されます）"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        state = listState,
+                        contentPadding = PaddingValues(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(uiState.nightChatMessages, key = { it.id }) { msg ->
+                            Text(
+                                text = "${msg.speakerName}: ${msg.text}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (msg.speakerId == "system") {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Target selection (unlocked at <=10s with vibration; failing to choose wipes out faction!)
+            if (uiState.nightCanSelectTarget) {
+                Spacer(modifier = Modifier.height(8.dp))
+                val candidates = if (isWolfChannel) {
+                    uiState.alivePlayers.filter { !it.role.countsAsWerewolf }
+                } else {
+                    uiState.alivePlayers.filter { it.role != Role.LOVER }
+                }
+                val selectedName = uiState.players.firstOrNull { it.id == uiState.nightSelectedTargetId }?.name
+                Text(
+                    text = if (selectedName != null) {
+                        "✅ 選択中: $selectedName（残り3秒以内の変更で+5秒延長）"
+                    } else {
+                        "⚠️ 残り10秒！時間内に1人選ばないと陣営全滅！（残り3秒以内の選択で+5秒延長）"
+                    },
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = if (selectedName != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    candidates.forEach { candidate ->
+                        val isSelected = uiState.nightSelectedTargetId == candidate.id
+                        Button(
+                            onClick = { onSelectTarget(candidate.id) },
+                            colors = if (isSelected) {
+                                ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary
+                                )
+                            } else if (isWolfChannel) {
+                                ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.error,
+                                    contentColor = MaterialTheme.colorScheme.onError
+                                )
+                            } else {
+                                ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.tertiary,
+                                    contentColor = MaterialTheme.colorScheme.onTertiary
+                                )
+                            },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Text(
+                                text = if (isSelected) "✓ ${candidate.name}" else candidate.name,
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            // Private chat input
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = inputText,
+                    onValueChange = onInputChange,
+                    modifier = Modifier.weight(1f),
+                    placeholder = { Text("夜の秘密メッセージを送る...") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(22.dp),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                    keyboardActions = KeyboardActions(
+                        onSend = { if (inputText.isNotBlank()) onSend() }
+                    )
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Button(
+                    onClick = onSend,
+                    enabled = inputText.isNotBlank(),
+                    shape = CircleShape,
+                    contentPadding = PaddingValues(0.dp),
+                    modifier = Modifier.size(44.dp)
+                ) {
+                    Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "送信")
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun DiscussionInputBar(
     value: String,
@@ -906,7 +1249,7 @@ private fun DiscussionInputBar(
             value = value,
             onValueChange = onValueChange,
             modifier = Modifier.weight(1f),
-            placeholder = { Text("いつでも割り込んで発言できます...") },
+            placeholder = { Text("いつでも発言できます（AIの生成は止まりません）...") },
             maxLines = 3,
             shape = RoundedCornerShape(24.dp),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
@@ -994,7 +1337,6 @@ private fun GameOverView(
     onBackToStart: () -> Unit
 ) {
     val winner = uiState.winner
-    val isVillagerWin = winner == Winner.VILLAGERS
 
     Column(
         modifier = Modifier
@@ -1007,10 +1349,10 @@ private fun GameOverView(
         Card(
             shape = RoundedCornerShape(32.dp),
             colors = CardDefaults.cardColors(
-                containerColor = if (isVillagerWin) {
-                    MaterialTheme.colorScheme.primaryContainer
-                } else {
-                    MaterialTheme.colorScheme.errorContainer
+                containerColor = when (winner) {
+                    Winner.VILLAGERS -> MaterialTheme.colorScheme.primaryContainer
+                    Winner.LOVERS -> MaterialTheme.colorScheme.tertiaryContainer
+                    Winner.WEREWOLF, null -> MaterialTheme.colorScheme.errorContainer
                 }
             ),
             modifier = Modifier.fillMaxWidth()
@@ -1048,9 +1390,9 @@ private fun GameOverView(
                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                             color = when (player.role) {
                                 Role.WEREWOLF, Role.MADMAN -> MaterialTheme.colorScheme.error
-                                Role.SEER -> MaterialTheme.colorScheme.tertiary
+                                Role.SEER, Role.LOVER -> MaterialTheme.colorScheme.tertiary
                                 Role.PSYCHIC -> MaterialTheme.colorScheme.secondary
-                                Role.HUNTER, Role.VILLAGER -> MaterialTheme.colorScheme.primary
+                                Role.HUNTER, Role.BAKER, Role.VILLAGER -> MaterialTheme.colorScheme.primary
                             }
                         )
                     }

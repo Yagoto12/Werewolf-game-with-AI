@@ -30,9 +30,9 @@ jobs:
       - name: Create Release and Upload APK
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.11.0
-          name: "v0.11.0 - 子機チャット同期修正＆Nearby Connections対応"
-          body: "子機にチャット（人間・AI・進行ログ）が届かない不具合を修正 / Wi-Fi Directを廃止しGoogle Nearby Connections（最大4人・ルーター不要）に対応 (versionCode=12 / 上書き更新対応)"
+          tag_name: v-x.8.0-beta
+          name: "x.8.0(Beta) - 恋人・パン屋・12人対応・夜チャット＆並列AI思考"
+          body: "AIの「空気」「何」哲学ループ対策 / 狂人の占い・霊能必須CO / パン屋・恋人（第3陣営・後追い）追加 / 最大12人対応 / 人間発言時もAI生成継続 / RAM+1GB補正＆3GB子機Gemma並列思考 / 人狼・恋人の夜秘密チャット（60秒・+30秒延長・残り10秒振動＆選択・3秒以内+5秒延長・未選択で陣営全滅） (versionCode=13 / 上書き更新対応)"
           files: app/build/outputs/apk/debug/app-debug.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

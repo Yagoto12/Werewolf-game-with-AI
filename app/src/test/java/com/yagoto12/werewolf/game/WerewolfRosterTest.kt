@@ -220,10 +220,10 @@ class WerewolfRosterTest {
     @Test
     fun allSevenAiPlayersHaveDistinctThinkingProfiles() {
         val profiles = WerewolfRoster.AI_TEMPLATES.map { it.thinkingProfile }
-        assertEquals(9, profiles.size)
-        assertEquals(9, profiles.map { it.thinkingStyle }.toSet().size)
-        assertEquals(9, profiles.map { it.speechHabits }.toSet().size)
-        assertEquals(9, profiles.map { it.votingTendency }.toSet().size)
+        assertEquals(11, profiles.size)
+        assertEquals(11, profiles.map { it.thinkingStyle }.toSet().size)
+        assertEquals(11, profiles.map { it.speechHabits }.toSet().size)
+        assertEquals(11, profiles.map { it.votingTendency }.toSet().size)
     }
 
     @Test
@@ -681,5 +681,105 @@ class WerewolfRosterTest {
         assertEquals("WIFI_DIRECT", parsed?.transport)
         assertEquals("DIRECT-XY-Werewolf", parsed?.ssid)
         assertEquals("secret-pass-123", parsed?.passphrase)
+    }
+
+    @Test
+    fun twelvePlayerConfigAssignsBakerAndLoversAndLoverWinsWhenBothSurvive() {
+        val config = GameConfig(
+            totalPlayers = 12,
+            werewolfCount = 3,
+            seerCount = 1,
+            psychicCount = 1,
+            hunterCount = 1,
+            madmanCount = 1,
+            bakerCount = 1,
+            loversCount = 2
+        )
+        val players = WerewolfRoster.createPlayers(config = config)
+        assertEquals(12, players.size)
+        assertEquals(3, players.count { it.role == Role.WEREWOLF })
+        assertEquals(1, players.count { it.role == Role.BAKER })
+        assertEquals(2, players.count { it.role == Role.LOVER })
+        assertEquals(1, players.count { it.role == Role.MADMAN })
+        assertEquals(2, players.count { it.role == Role.VILLAGER })
+
+        // Lover wins when all wolves are dead and both lovers are alive
+        val endPlayers = players.map {
+            if (it.role == Role.WEREWOLF) it.copy(isAlive = false) else it
+        }
+        assertEquals(Winner.LOVERS, WerewolfRoster.checkWinner(endPlayers))
+
+        // Chain death: if one lover dies, the other lover dies too
+        val firstLoverId = players.first { it.role == Role.LOVER }.id
+        val oneLoverDead = players.map {
+            if (it.id == firstLoverId) it.copy(isAlive = false) else it
+        }
+        val (afterChain, chainDead) = WerewolfRoster.applyLoverChainDeaths(oneLoverDead)
+        assertEquals(1, chainDead.size)
+        assertEquals(0, afterChain.count { it.role == Role.LOVER && it.isAlive })
+    }
+
+    @Test
+    fun offTopicPhilosophyDetectorCatchesAirAndWhatTangents() {
+        val airTangent = RepetitionDetector.detectOffTopicPhilosophy("そもそも空気とは何かを考える必要があるよね。")
+        assertTrue(airTangent.isLooping)
+
+        val whatTangent = RepetitionDetector.detectOffTopicPhilosophy("何とは何か、本質的な意味を突き詰めたい。")
+        assertTrue(whatTangent.isLooping)
+
+        val normalSpeech = RepetitionDetector.detectOffTopicPhilosophy("ボブが昨日アリスに投票した理由が気になるな。")
+        assertFalse(normalSpeech.isLooping)
+    }
+
+    @Test
+    fun ramAdjustmentAddsOneGbAndSupportsThreeGbCoCompute() {
+        val rawThreeGb = 3L * GemmaModelConfig.ONE_GB_BYTES
+        val adjusted = GemmaModelConfig.adjustReportedRamBytes(rawThreeGb)
+        assertEquals(4L * GemmaModelConfig.ONE_GB_BYTES, adjusted)
+        assertTrue(GemmaModelConfig.supportsGuestCoCompute(adjusted))
+        assertTrue(GemmaModelConfig.supportsGuestCoCompute(rawThreeGb))
+    }
+
+    @Test
+    fun multiplayerCodecMasksLoversAndRoundTripsNightChatState() {
+        val players = listOf(
+            Player(WerewolfRoster.HOST_PLAYER_ID, "親", true, "", Role.LOVER, true),
+            Player("guest", "子1", true, "", Role.LOVER, true),
+            Player("ai_1", "アリス", false, "", Role.WEREWOLF, true)
+        )
+        val masked = MultiplayerCodec.maskPlayersForGuest(players, GamePhase.NIGHT_ACTION, viewerId = "guest")
+        assertEquals(Role.LOVER, masked.first { it.id == WerewolfRoster.HOST_PLAYER_ID }.role)
+        assertEquals(Role.LOVER, masked.first { it.id == "guest" }.role)
+        assertEquals(Role.VILLAGER, masked.first { it.id == "ai_1" }.role)
+
+        val encoded = MultiplayerCodec.encodeGuestState(
+            com.yagoto12.werewolf.net.GuestSyncState(
+                viewerPlayerId = "guest",
+                config = GameConfig(totalPlayers = 12, bakerCount = 1, loversCount = 2),
+                phase = GamePhase.NIGHT_ACTION,
+                nightSubPhase = NightSubPhase.NIGHT_CHAT,
+                players = players,
+                nightChatChannel = NightChatChannel.LOVER,
+                nightChatMessages = listOf(
+                    NightChatMessage(1L, NightChatChannel.LOVER, WerewolfRoster.HOST_PLAYER_ID, "親", "明日どう動こう？")
+                ),
+                nightTimerSeconds = 10,
+                nightExtensionUsed = true,
+                nightSelectedTargetId = "ai_1",
+                nightCanSelectTarget = true,
+                nightVibrateTrigger = 1
+            )
+        )
+        val decoded = MultiplayerCodec.decodeGuestState(encoded)
+        assertEquals(12, decoded.config.safeTotalPlayers)
+        assertEquals(1, decoded.config.safeBakerCount)
+        assertEquals(2, decoded.config.safeLoversCount)
+        assertEquals(NightChatChannel.LOVER, decoded.nightChatChannel)
+        assertEquals(1, decoded.nightChatMessages.size)
+        assertEquals(10, decoded.nightTimerSeconds)
+        assertTrue(decoded.nightExtensionUsed)
+        assertEquals("ai_1", decoded.nightSelectedTargetId)
+        assertTrue(decoded.nightCanSelectTarget)
+        assertEquals(1, decoded.nightVibrateTrigger)
     }
 }

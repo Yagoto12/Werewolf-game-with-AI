@@ -19,9 +19,17 @@ enum class Role(val displayName: String, val description: String) {
         displayName = "狩人",
         description = "夜に自分以外の1人を人狼の襲撃から守ることができます。序盤は正体を隠して重要役職を守り抜きましょう。"
     ),
+    BAKER(
+        displayName = "パン屋",
+        description = "生存している限り毎朝焼きたてのパンを村に届けます。パンが届かなくなったらパン屋が脱落した合図です。"
+    ),
     MADMAN(
         displayName = "狂人",
-        description = "人間扱い（占い結果は白）ですが人狼陣営です。役職騙りやミスリードで村を混乱させ、人狼の勝利を導きましょう。"
+        description = "人間扱い（占い結果は白）ですが人狼陣営です。必ず占い師か霊能者を騙って村を混乱させ、人狼の勝利を導きましょう。"
+    ),
+    LOVER(
+        displayName = "恋人",
+        description = "第3陣営です。2人で結ばれており、片方が脱落すると後を追って死亡します。夜に2人で相談でき、決着時に生き残っていれば単独勝利です。"
     ),
     VILLAGER(
         displayName = "村人",
@@ -35,6 +43,10 @@ enum class Role(val displayName: String, val description: String) {
     /** True only for actual werewolves (parity count, Seer/Psychic black result, attack immunity). */
     val countsAsWerewolf: Boolean
         get() = this == WEREWOLF
+
+    /** True for Lover third-party faction. */
+    val isLoverTeam: Boolean
+        get() = this == LOVER
 }
 
 enum class GameHostMode(val label: String, val description: String) {
@@ -71,16 +83,27 @@ data class GameConfig(
     val seerCount: Int = 1,
     val psychicCount: Int = 0,
     val hunterCount: Int = 0,
+    val bakerCount: Int = 0,
     val madmanCount: Int = 0,
+    val loversCount: Int = 0,
     val hostMode: GameHostMode = GameHostMode.PARENT_DEVICE
 ) {
-    val safeTotalPlayers: Int get() = totalPlayers.coerceIn(5, 10)
-    val maxWerewolfCount: Int get() = if (safeTotalPlayers >= 8) 3 else 2
+    val safeTotalPlayers: Int get() = totalPlayers.coerceIn(5, 12)
+    val maxWerewolfCount: Int
+        get() = when {
+            safeTotalPlayers >= 11 -> 4
+            safeTotalPlayers >= 8 -> 3
+            else -> 2
+        }
     val safeWerewolfCount: Int get() = werewolfCount.coerceIn(1, maxWerewolfCount)
     val safeSeerCount: Int get() = seerCount.coerceIn(0, 1)
     val safePsychicCount: Int get() = psychicCount.coerceIn(0, 1)
     val safeHunterCount: Int get() = hunterCount.coerceIn(0, 1)
+    val safeBakerCount: Int get() = bakerCount.coerceIn(0, 1)
     val safeMadmanCount: Int get() = madmanCount.coerceIn(0, 1)
+    val safeLoversCount: Int
+        get() = if (loversCount >= 2 && safeTotalPlayers >= 6) 2 else 0
+
     val villagerCount: Int
         get() = (
             safeTotalPlayers -
@@ -88,8 +111,10 @@ data class GameConfig(
                 safeSeerCount -
                 safePsychicCount -
                 safeHunterCount -
-                safeMadmanCount
-            ).coerceAtLeast(1)
+                safeBakerCount -
+                safeMadmanCount -
+                safeLoversCount
+            ).coerceAtLeast(0)
 
     fun roleSummary(): String {
         val parts = mutableListOf<String>()
@@ -98,7 +123,9 @@ data class GameConfig(
         if (safeSeerCount > 0) parts.add("占い師 ${safeSeerCount}人")
         if (safePsychicCount > 0) parts.add("霊能者 ${safePsychicCount}人")
         if (safeHunterCount > 0) parts.add("狩人 ${safeHunterCount}人")
-        parts.add("村人 ${villagerCount}人")
+        if (safeBakerCount > 0) parts.add("パン屋 ${safeBakerCount}人")
+        if (safeLoversCount > 0) parts.add("恋人 ${safeLoversCount}人")
+        if (villagerCount > 0) parts.add("村人 ${villagerCount}人")
         return parts.joinToString(" / ")
     }
 }
@@ -117,10 +144,25 @@ enum class NightSubPhase {
     NONE,
     HUMAN_SEER,
     HUMAN_HUNTER,
+    NIGHT_CHAT,
     HUMAN_WEREWOLF,
     WAITING_PARTNER,
     AI_PROCESSING
 }
+
+enum class NightChatChannel {
+    WEREWOLF,
+    LOVER
+}
+
+data class NightChatMessage(
+    val id: Long,
+    val channel: NightChatChannel,
+    val speakerId: String,
+    val speakerName: String,
+    val text: String,
+    val isStreaming: Boolean = false
+)
 
 enum class Winner(val title: String, val subtitle: String) {
     VILLAGERS(
@@ -130,6 +172,10 @@ enum class Winner(val title: String, val subtitle: String) {
     WEREWOLF(
         title = "人狼陣営の勝利！",
         subtitle = "村は人狼に支配されてしまいました。"
+    ),
+    LOVERS(
+        title = "恋人陣営の勝利！",
+        subtitle = "固い絆で結ばれた2人が最後まで生き残り、単独勝利を収めました！"
     )
 }
 
@@ -216,7 +262,8 @@ enum class LogEntryType {
     ELIMINATION,
     SEER_RESULT,
     PSYCHIC_RESULT,
-    GUARD_RESULT
+    GUARD_RESULT,
+    BAKER_NOTICE
 }
 
 data class GameLogEntry(
@@ -256,7 +303,7 @@ object WerewolfRoster {
             personality = "ノリと直感の熱血ムードメーカー。勢いで場を動かす。",
             avatarColorIndex = 2,
             thinkingProfile = AiThinkingProfile(
-                thinkingStyle = "細かい理屈より「なんか焦って見える」「急に静かになった」みたいな直感と空気感で人狼を嗅ぎ分ける。",
+                thinkingStyle = "細かい理屈より「なんか焦って見える」「急に静かになった」みたいな直感と発言の勢いで人狼を嗅ぎ分ける。",
                 speechHabits = "「まじかよ！」「いや絶対〜っしょ！」「なんか怪しくね？」",
                 votingTendency = "直感で一番ピンときた怪しい人に迷わず投票する。",
                 temperature = 0.96
@@ -351,6 +398,32 @@ object WerewolfRoster {
                 speechHabits = "「あれ、さっき庇ってなかった？」「ライン見えてきたかも！」「今の反応ちょっと引っかかったな」",
                 votingTendency = "偽っぽく見える相手と不自然にラインが繋がっている人に投票する。",
                 temperature = 0.88
+            )
+        ),
+        Player(
+            id = "ai_10",
+            name = "ジャック",
+            isHuman = false,
+            personality = "リスクを恐れず役職や投票先を問い詰めるスピード派。",
+            avatarColorIndex = 10,
+            thinkingProfile = AiThinkingProfile(
+                thinkingStyle = "迷わず「今日誰を吊るか」「占い師は誰が本物か」を具体的に決めようとする行動派。",
+                speechHabits = "「で、誰に入れるの？」「具体的に名前出そうよ」「そこハッキリさせて」",
+                votingTendency = "名前を濁して結論を先延ばしにする人に投票する。",
+                temperature = 0.82
+            )
+        ),
+        Player(
+            id = "ai_11",
+            name = "ケイト",
+            isHuman = false,
+            personality = "数字と確率で淡々と精査するクレバーな参謀タイプ。",
+            avatarColorIndex = 11,
+            thinkingProfile = AiThinkingProfile(
+                thinkingStyle = "残り吊り回数と役職内訳から「真偽どちらを吊ると得か」を計算して投票先を選ぶ。",
+                speechHabits = "「確率で考えるとね」「内訳的に矛盾してるよ」「この進行が一番損しないと思う」",
+                votingTendency = "内訳や役職バランスで嘘が濃厚な人に投票する。",
+                temperature = 0.68
             )
         )
     )
@@ -489,7 +562,7 @@ object WerewolfRoster {
         guestCount: Int = if (includeGuest) 1 else 0
     ): List<String> {
         val humanCount = (1 + guestCount.coerceIn(0, MAX_HUMAN_PLAYERS - 1))
-        val aiCount = (totalPlayers.coerceIn(5, 10) - humanCount).coerceIn(1, AI_TEMPLATES.size)
+        val aiCount = (totalPlayers.coerceIn(5, 12) - humanCount).coerceIn(1, AI_TEMPLATES.size)
         return resolveAiNames(customNames).take(aiCount)
     }
 
@@ -565,7 +638,15 @@ object WerewolfRoster {
         cursor = (cursor + config.safePsychicCount).coerceAtMost(indices.size)
         val hunterIndices = indices.subList(cursor, (cursor + config.safeHunterCount).coerceAtMost(indices.size)).toSet()
         cursor = (cursor + config.safeHunterCount).coerceAtMost(indices.size)
+        val bakerIndices = indices.subList(cursor, (cursor + config.safeBakerCount).coerceAtMost(indices.size)).toSet()
+        cursor = (cursor + config.safeBakerCount).coerceAtMost(indices.size)
         val madmanIndices = indices.subList(cursor, (cursor + config.safeMadmanCount).coerceAtMost(indices.size)).toSet()
+        cursor = (cursor + config.safeMadmanCount).coerceAtMost(indices.size)
+        val loverIndices = if (config.safeLoversCount == 2 && cursor + 2 <= indices.size) {
+            indices.subList(cursor, cursor + 2).toSet()
+        } else {
+            emptySet()
+        }
 
         return basePlayers.mapIndexed { index, player ->
             val role = when (index) {
@@ -573,7 +654,9 @@ object WerewolfRoster {
                 in seerIndices -> Role.SEER
                 in psychicIndices -> Role.PSYCHIC
                 in hunterIndices -> Role.HUNTER
+                in bakerIndices -> Role.BAKER
                 in madmanIndices -> Role.MADMAN
+                in loverIndices -> Role.LOVER
                 else -> Role.VILLAGER
             }
             player.copy(role = role, isAlive = true)
@@ -588,11 +671,34 @@ object WerewolfRoster {
         )
     }
 
+    /**
+     * When one Lover dies, the remaining living Lover follows them in death.
+     * Returns updated players list and any newly fallen chain-death victims.
+     */
+    fun applyLoverChainDeaths(players: List<Player>): Pair<List<Player>, List<Player>> {
+        val lovers = players.filter { it.role == Role.LOVER }
+        if (lovers.size < 2) return players to emptyList()
+        val anyDead = lovers.any { !it.isAlive }
+        if (!anyDead) return players to emptyList()
+        val victims = lovers.filter { it.isAlive }
+        if (victims.isEmpty()) return players to emptyList()
+        val victimIds = victims.map { it.id }.toSet()
+        val updated = players.map { p ->
+            if (p.id in victimIds) p.copy(isAlive = false) else p
+        }
+        return updated to victims
+    }
+
     fun checkWinner(players: List<Player>): Winner? {
-        val aliveWerewolves = players.count { it.isAlive && it.role.countsAsWerewolf }
-        // Madman counts as human/village side for parity checks (jinrodou.com/madman/).
-        val aliveNonWerewolves = players.count { it.isAlive && !it.role.countsAsWerewolf }
+        val alivePlayers = players.filter { it.isAlive }
+        val aliveLovers = alivePlayers.filter { it.role == Role.LOVER }
+        val aliveWerewolves = alivePlayers.count { it.role.countsAsWerewolf }
+        // Madman and Lovers count as non-werewolves for parity checks.
+        val aliveNonWerewolves = alivePlayers.count { !it.role.countsAsWerewolf }
+
+        val standardEnd = aliveWerewolves == 0 || aliveWerewolves >= aliveNonWerewolves
         return when {
+            aliveLovers.isNotEmpty() && (standardEnd || alivePlayers.size <= 2) -> Winner.LOVERS
             aliveWerewolves == 0 -> Winner.VILLAGERS
             aliveWerewolves >= aliveNonWerewolves -> Winner.WEREWOLF
             else -> null

@@ -63,13 +63,24 @@ object WerewolfKnowledgeDataset {
 
     val MADMAN_RULES: List<String> = listOf(
         "狂人は占われても「人間（白）」と出てカウントも村人だが、勝利条件は人狼陣営。人狼が誰かは知らないため、村を混乱させて人狼有利に運ぶのが仕事。",
-        "基本は占い師騙り（白出し続けて信用を得る／稀に黒出し特攻）や霊能者騙り（対抗COで霊能ローラーに持ち込む・占い師とラインを作る）で村を掻き乱す。",
-        "人狼と狂人で票の過半数を取れる終盤（残り3人で狼1狂1、残り5人で狼2狂1など）は、狂人COしてパワープレイ（PP）を狙う。"
+        "必ず占い師騙り（高確率）または霊能者騙りとしてCOし、村を掻き乱す。",
+        "人狼と狂人で票の過半数を取れる終盤は、狂人COしてパワープレイ（PP）を狙う。"
+    )
+
+    val BAKER_RULES: List<String> = listOf(
+        "パン屋は村人陣営。生きている限り毎朝焼きたてのパンが村に届く。パンが届かなくなったらパン屋が脱落した合図。",
+        "序盤は正体を隠し、吊られそうになった時や終盤の白確認が必要な時だけパン屋COして盤面を整理する。"
+    )
+
+    val LOVER_RULES: List<String> = listOf(
+        "恋人は第3陣営で、2人で結ばれている。片方が追放・襲撃されると、もう片方も後を追って死亡する。",
+        "夜の60秒間に恋人同士で相談し、必ず制限時間内に対象を選ぶこと。選ばないと恋人陣営は全滅する。",
+        "決着時に恋人が生き残っていれば村人・人狼を問わず恋人陣営の単独勝利になる。"
     )
 
     val WEREWOLF_RULES: List<String> = listOf(
         "絶対に吊られないよう常に「村人視点」で話し、人狼しか知らない発想（視点漏れ）を防ぐ。必要なら味方人狼を疑う（身内切り）ことも辞さない。",
-        "夜の襲撃優先度：①真占い師（狩人の護衛に注意）→ ②真霊能者（嘘や仲間ライン露見の防止）→ ③白確プレイヤー（グレーを狭めないため）→ ④鋭く多弁な村人 → ⑤グレー。",
+        "夜の襲撃優先度：①真占い師（狩人の護衛に注意）→ ②真霊能者（嘘や仲間ライン露見の防止）→ ③白確プレイヤーやパン屋 → ④鋭く多弁な村人 → ⑤グレー。",
         "少人数・人狼1人村は吊り回数が少ないため、潜伏してグレー勝負を抜けるか、状況を見て稀に占い師と嘘をつく（騙り）か見極める。"
     )
 
@@ -81,7 +92,9 @@ object WerewolfKnowledgeDataset {
             Role.SEER -> rules.addAll(FORTUNE_TELLER_RULES)
             Role.PSYCHIC -> rules.addAll(PSYCHIC_RULES)
             Role.HUNTER -> rules.addAll(HUNTER_RULES)
+            Role.BAKER -> rules.addAll(BAKER_RULES)
             Role.MADMAN -> rules.addAll(MADMAN_RULES)
+            Role.LOVER -> rules.addAll(LOVER_RULES)
             Role.WEREWOLF -> rules.addAll(WEREWOLF_RULES)
             Role.VILLAGER, null -> {
                 if (config == null || config.safeSeerCount > 0) {
@@ -93,10 +106,16 @@ object WerewolfKnowledgeDataset {
                 if (config == null || config.safeHunterCount > 0) {
                     rules.add("狩人は序盤COせずに重要役職を守る。死体なし（GJ）が起きたら狩人が生きているサイン。")
                 }
-                if (config == null || config.safeMadmanCount > 0) {
-                    rules.add("狂人は人狼陣営だが占われても白（人間）が出る。占い師や霊能者を騙って村を混乱させるので注意。")
+                if (config != null && config.safeBakerCount > 0) {
+                    rules.add("パン屋が生きている間は毎朝パンが届く。届かなくなったらパン屋脱落のサイン。")
                 }
-                rules.add("人狼や狂人は稀に占い師と嘘をつく（騙り）こともある。対抗が出たら矛盾と霊能結果で見抜く。")
+                if (config == null || config.safeMadmanCount > 0) {
+                    rules.add("狂人は人狼陣営だが占われても白（人間）が出る。必ず占い師か霊能者を騙って村を混乱させるので注意。")
+                }
+                if (config != null && config.safeLoversCount > 0) {
+                    rules.add("恋人2人（第3陣営）がいる。片方が脱落すると道連れになり、決着時に生き残ると単独勝利する。")
+                }
+                rules.add("人狼や狂人は占い師や霊能者と嘘をつく（騙り）ことがある。対抗が出たら矛盾と霊能結果で見抜く。")
             }
         }
 

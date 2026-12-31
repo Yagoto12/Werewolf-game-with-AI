@@ -8,6 +8,8 @@ import com.yagoto12.werewolf.game.GameLogEntry
 import com.yagoto12.werewolf.game.GamePhase
 import com.yagoto12.werewolf.game.GuardResult
 import com.yagoto12.werewolf.game.LogEntryType
+import com.yagoto12.werewolf.game.NightChatChannel
+import com.yagoto12.werewolf.game.NightChatMessage
 import com.yagoto12.werewolf.game.NightSubPhase
 import com.yagoto12.werewolf.game.Player
 import com.yagoto12.werewolf.game.PsychicResult
@@ -46,7 +48,14 @@ data class GuestSyncState(
     val isLearning: Boolean = false,
     val latestGameLesson: String? = null,
     val latestGameTone: String? = null,
-    val mergedLearning: AiLearningSnapshot = AiLearningSnapshot()
+    val mergedLearning: AiLearningSnapshot = AiLearningSnapshot(),
+    val nightChatChannel: NightChatChannel? = null,
+    val nightChatMessages: List<NightChatMessage> = emptyList(),
+    val nightTimerSeconds: Int = 0,
+    val nightExtensionUsed: Boolean = false,
+    val nightSelectedTargetId: String? = null,
+    val nightCanSelectTarget: Boolean = false,
+    val nightVibrateTrigger: Int = 0
 )
 
 object MultiplayerCodec {
@@ -71,8 +80,8 @@ object MultiplayerCodec {
 
     /**
      * Masks secret roles when sending state to a Guest so the Guest cannot peek at
-     * other players' roles before GAME_OVER. If the Guest is a Werewolf, fellow
-     * werewolves remain visible so wolves can coordinate.
+     * other players' roles before GAME_OVER. Fellow werewolves see each other, and
+     * fellow lovers see each other.
      */
     fun maskPlayersForGuest(
         players: List<Player>,
@@ -82,10 +91,12 @@ object MultiplayerCodec {
         if (phase == GamePhase.GAME_OVER) return players
         val guestRole = players.firstOrNull { it.id == viewerId }?.role
         val guestIsWolf = guestRole == Role.WEREWOLF
+        val guestIsLover = guestRole == Role.LOVER
         return players.map { p ->
             when {
                 p.id == viewerId -> p
                 guestIsWolf && p.role == Role.WEREWOLF -> p
+                guestIsLover && p.role == Role.LOVER -> p
                 else -> p.copy(role = Role.VILLAGER)
             }
         }
@@ -101,6 +112,8 @@ object MultiplayerCodec {
             put("psychicCount", state.config.safePsychicCount)
             put("hunterCount", state.config.safeHunterCount)
             put("madmanCount", state.config.safeMadmanCount)
+            put("bakerCount", state.config.safeBakerCount)
+            put("loversCount", state.config.safeLoversCount)
             put("hostMode", state.config.hostMode.name)
             put("phase", state.phase.name)
             put("nightSubPhase", state.nightSubPhase.name)
@@ -114,6 +127,24 @@ object MultiplayerCodec {
             put("latestGameLesson", state.latestGameLesson ?: "")
             put("latestGameTone", state.latestGameTone ?: "")
             put("mergedLearning", AiLearningLogic.toJsonString(state.mergedLearning))
+            put("nightChatChannel", state.nightChatChannel?.name ?: "")
+            put("nightTimerSeconds", state.nightTimerSeconds)
+            put("nightExtensionUsed", state.nightExtensionUsed)
+            put("nightSelectedTargetId", state.nightSelectedTargetId ?: "")
+            put("nightCanSelectTarget", state.nightCanSelectTarget)
+            put("nightVibrateTrigger", state.nightVibrateTrigger)
+
+            put("nightChatMessages", JSONArray().apply {
+                state.nightChatMessages.forEach { m ->
+                    put(JSONObject().apply {
+                        put("id", m.id)
+                        put("channel", m.channel.name)
+                        put("speakerId", m.speakerId)
+                        put("speakerName", m.speakerName)
+                        put("text", m.text)
+                    })
+                }
+            })
 
             put("players", JSONArray().apply {
                 maskedPlayers.forEach { p ->
@@ -187,6 +218,8 @@ object MultiplayerCodec {
             psychicCount = obj.optInt("psychicCount", 0),
             hunterCount = obj.optInt("hunterCount", 0),
             madmanCount = obj.optInt("madmanCount", 0),
+            bakerCount = obj.optInt("bakerCount", 0),
+            loversCount = obj.optInt("loversCount", 0),
             hostMode = hostMode
         )
         val phase = runCatching { GamePhase.valueOf(obj.optString("phase")) }
@@ -195,6 +228,27 @@ object MultiplayerCodec {
             .getOrDefault(NightSubPhase.NONE)
         val winner = obj.optString("winner").takeIf { it.isNotBlank() }?.let {
             runCatching { Winner.valueOf(it) }.getOrNull()
+        }
+        val nightChatChannel = obj.optString("nightChatChannel").takeIf { it.isNotBlank() }?.let {
+            runCatching { NightChatChannel.valueOf(it) }.getOrNull()
+        }
+
+        val nightChatArr = obj.optJSONArray("nightChatMessages") ?: JSONArray()
+        val nightChatMessages = buildList {
+            for (i in 0 until nightChatArr.length()) {
+                val m = nightChatArr.optJSONObject(i) ?: continue
+                val channel = runCatching { NightChatChannel.valueOf(m.optString("channel")) }
+                    .getOrDefault(NightChatChannel.WEREWOLF)
+                add(
+                    NightChatMessage(
+                        id = m.optLong("id", i.toLong()),
+                        channel = channel,
+                        speakerId = m.optString("speakerId"),
+                        speakerName = m.optString("speakerName"),
+                        text = m.optString("text")
+                    )
+                )
+            }
         }
 
         val playersArr = obj.optJSONArray("players") ?: JSONArray()
@@ -297,7 +351,14 @@ object MultiplayerCodec {
             isLearning = obj.optBoolean("isLearning", false),
             latestGameLesson = obj.optString("latestGameLesson").takeIf { it.isNotBlank() },
             latestGameTone = obj.optString("latestGameTone").takeIf { it.isNotBlank() },
-            mergedLearning = AiLearningLogic.fromJsonString(obj.optString("mergedLearning"))
+            mergedLearning = AiLearningLogic.fromJsonString(obj.optString("mergedLearning")),
+            nightChatChannel = nightChatChannel,
+            nightChatMessages = nightChatMessages,
+            nightTimerSeconds = obj.optInt("nightTimerSeconds", 0),
+            nightExtensionUsed = obj.optBoolean("nightExtensionUsed", false),
+            nightSelectedTargetId = obj.optString("nightSelectedTargetId").takeIf { it.isNotBlank() },
+            nightCanSelectTarget = obj.optBoolean("nightCanSelectTarget", false),
+            nightVibrateTrigger = obj.optInt("nightVibrateTrigger", 0)
         )
     }
 }

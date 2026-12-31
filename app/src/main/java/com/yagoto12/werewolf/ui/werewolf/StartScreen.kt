@@ -129,6 +129,8 @@ fun WerewolfStartScreen(
     onUpdatePsychicCount: (Int) -> Unit,
     onUpdateHunterCount: (Int) -> Unit,
     onUpdateMadmanCount: (Int) -> Unit,
+    onUpdateBakerCount: (Int) -> Unit,
+    onUpdateLoversCount: (Int) -> Unit,
     onUpdateHostMode: (GameHostMode) -> Unit,
     onUpdateCpuName: (Int, String) -> Unit,
     onResetCpuNames: () -> Unit,
@@ -255,14 +257,19 @@ fun WerewolfStartScreen(
             Spacer(modifier = Modifier.height(4.dp))
 
             val modelTag = if (uiState.ramTier == DeviceRamTier.GUEST_ONLY) {
-                "子機専用モード（親機AIで動作）"
+                if (uiState.supportsGuestCoCompute) {
+                    "Ver x.8.0(Beta) ・ 子機専用（AI並列思考お手伝い対応）"
+                } else {
+                    "Ver x.8.0(Beta) ・ 子機専用モード（親機AIで動作）"
+                }
             } else {
-                "Powered by ${uiState.selectedModel.displayName} (On-Device)"
+                "Ver x.8.0(Beta) ・ Powered by ${uiState.selectedModel.displayName}"
             }
             Text(
                 text = modelTag,
                 style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary
+                color = MaterialTheme.colorScheme.primary,
+                textAlign = TextAlign.Center
             )
 
             Spacer(modifier = Modifier.height(14.dp))
@@ -340,6 +347,8 @@ fun WerewolfStartScreen(
                     onUpdatePsychicCount = onUpdatePsychicCount,
                     onUpdateHunterCount = onUpdateHunterCount,
                     onUpdateMadmanCount = onUpdateMadmanCount,
+                    onUpdateBakerCount = onUpdateBakerCount,
+                    onUpdateLoversCount = onUpdateLoversCount,
                     onUpdateHostMode = onUpdateHostMode
                 )
 
@@ -477,6 +486,8 @@ fun WerewolfStartScreen(
             ModelStatusCard(
                 modelStatus = uiState.modelStatus,
                 ramTier = uiState.ramTier,
+                supportsGuestCoCompute = uiState.supportsGuestCoCompute,
+                activeCoComputeWorkers = uiState.activeCoComputeWorkers,
                 selectedModel = uiState.selectedModel,
                 totalRamBytes = uiState.totalRamBytes,
                 isE4BSupported = uiState.isE4BSupported,
@@ -862,6 +873,8 @@ private fun GameSettingsCard(
     onUpdatePsychicCount: (Int) -> Unit,
     onUpdateHunterCount: (Int) -> Unit,
     onUpdateMadmanCount: (Int) -> Unit,
+    onUpdateBakerCount: (Int) -> Unit,
+    onUpdateLoversCount: (Int) -> Unit,
     onUpdateHostMode: (GameHostMode) -> Unit
 ) {
     Card(
@@ -889,7 +902,7 @@ private fun GameSettingsCard(
             Spacer(modifier = Modifier.height(12.dp))
 
             Text(
-                text = "人数（人間含む・最大10人）",
+                text = "人数（人間含む・最大12人）",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -898,7 +911,7 @@ private fun GameSettingsCard(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                listOf(5, 6, 7, 8, 9, 10).forEach { count ->
+                (5..12).forEach { count ->
                     FilterChip(
                         selected = config.safeTotalPlayers == count,
                         onClick = { onUpdateTotalPlayers(count) },
@@ -1009,6 +1022,49 @@ private fun GameSettingsCard(
                             FilterChip(
                                 selected = config.safeMadmanCount == count,
                                 onClick = { onUpdateMadmanCount(count) },
+                                label = { Text("${count}人") }
+                            )
+                        }
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "パン屋",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(0, 1).forEach { count ->
+                            FilterChip(
+                                selected = config.safeBakerCount == count,
+                                onClick = { onUpdateBakerCount(count) },
+                                label = { Text("${count}人") }
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "恋人（第3陣営・6人以上）",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(0, 2).forEach { count ->
+                            FilterChip(
+                                selected = config.safeLoversCount == count,
+                                enabled = count == 0 || config.safeTotalPlayers >= 6,
+                                onClick = { onUpdateLoversCount(count) },
                                 label = { Text("${count}人") }
                             )
                         }
@@ -1194,6 +1250,8 @@ private fun RulePillCard(
 private fun ModelStatusCard(
     modelStatus: ModelStatus,
     ramTier: DeviceRamTier,
+    supportsGuestCoCompute: Boolean,
+    activeCoComputeWorkers: Int,
     selectedModel: GemmaModelVariant,
     totalRamBytes: Long,
     isE4BSupported: Boolean,
@@ -1231,20 +1289,37 @@ private fun ModelStatusCard(
                     )
                 }
                 Text(
-                    text = "RAM: ${GemmaModelConfig.formatRamGb(totalRamBytes)}",
+                    text = "RAM(+1GB補正): ${GemmaModelConfig.formatRamGb(totalRamBytes)}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
+            if (activeCoComputeWorkers > 0) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "⚡ 子機 ${activeCoComputeWorkers}台がGemma並列思考（2人以上同時思考）に参加中！",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.tertiary
+                )
+            }
+
             if (ramTier == DeviceRamTier.GUEST_ONLY) {
                 Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = "メモリが 6GB 未満のため、この端末ではAIモデルを実行できません。子機として親機に接続すれば、親機のGemmaが思考して一緒に遊べます！",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                return@Column
+                if (supportsGuestCoCompute) {
+                    Text(
+                        text = "子機専用端末ですが、RAM 3GB以上のためGemma E2B（軽量CPU実行）を起動して親機の並列AI思考を手伝えます！",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                } else {
+                    Text(
+                        text = "メモリが 3GB 未満のため、この端末ではAIモデルを実行できません。子機として親機に接続すれば一緒に遊べます！",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    return@Column
+                }
             }
 
             if (isE4BSupported) {

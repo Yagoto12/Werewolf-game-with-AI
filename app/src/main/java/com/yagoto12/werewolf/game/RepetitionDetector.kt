@@ -164,4 +164,49 @@ object RepetitionDetector {
 
         return false
     }
+
+    private val OFF_TOPIC_PHILOSOPHY_PATTERNS = listOf(
+        Regex("空気(とは|って|の正体|の本質|の意味|そのもの|が何|とは何|ってなに|って何)"),
+        Regex("「空気」.{0,8}(とは|って|何|なに|意味|本質|正体|定義)"),
+        Regex("何(とは|って|なのか|であるか|を意味する|が本質).{0,6}(何|なに|本質|定義|正体|意味)"),
+        Regex("(そもそも|結局|突き詰めると).{0,10}(空気|「何」|何なのか|存在とは|本質とは|意味とは)"),
+        Regex("「何」.{0,8}(とは|って|意味|本質|正体|定義|問う)"),
+        Regex("(哲学|概念|本質|定義).{0,10}(空気|「何」|問う|突き詰め)"),
+        Regex("空気.{0,6}空気.{0,6}空気")
+    )
+
+    /**
+     * Detects when on-device Gemma spirals into abstract philosophical tangents about
+     * "空気" (atmosphere) or "何" (what) instead of discussing the Werewolf game.
+     */
+    fun detectOffTopicPhilosophy(text: String): LoopDetectionResult {
+        if (text.isBlank()) return LoopDetectionResult(false, text)
+        val normalized = text.replace(Regex("\\s+"), "")
+
+        val matchedPattern = OFF_TOPIC_PHILOSOPHY_PATTERNS.any { it.containsMatchIn(normalized) }
+        val airCount = Regex("空気").findAll(normalized).count()
+        val whatCount = Regex("(「何」|何とは|何って|何なのか|なにって|なにかって)").findAll(normalized).count()
+        val isExcessive = airCount >= 3 || whatCount >= 2
+
+        if (!matchedPattern && !isExcessive) {
+            return LoopDetectionResult(false, text)
+        }
+
+        // Try keeping only sentences before the first philosophical detour
+        val sentences = text.split(Regex("(?<=[。！？!?\\n])"))
+        val kept = mutableListOf<String>()
+        for (sentence in sentences) {
+            val sn = sentence.replace(Regex("\\s+"), "")
+            val bad = OFF_TOPIC_PHILOSOPHY_PATTERNS.any { it.containsMatchIn(sn) } ||
+                Regex("空気").findAll(sn).count() >= 2 ||
+                Regex("(「何」|何とは|何って|何なのか)").containsMatchIn(sn)
+            if (bad) break
+            if (sentence.isNotBlank()) kept.add(sentence.trim())
+        }
+        return LoopDetectionResult(
+            isLooping = true,
+            cleanText = kept.joinToString(" ").trim(),
+            reason = "off_topic_philosophy"
+        )
+    }
 }

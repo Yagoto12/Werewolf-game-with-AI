@@ -61,6 +61,8 @@ object GemmaModelConfig {
         "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm"
     const val MIN_VALID_SIZE_BYTES = 1_500_000_000L
 
+    const val ONE_GB_BYTES = 1_073_741_824L
+
     // 6GB Android devices typically report ~5.2–5.8 GB via ActivityManager.MemoryInfo.totalMem
     const val MIN_RAM_FOR_E2B_BYTES = 5_000_000_000L
 
@@ -85,11 +87,19 @@ object GemmaModelConfig {
         return file.exists() && file.length() >= variant.minValidSizeBytes
     }
 
+    /**
+     * Returns device RAM bytes with +1 GB added as requested, so both tier detection
+     * and displayed RAM reflect (reported RAM + 1 GB).
+     */
     fun getTotalRamBytes(context: Context): Long {
         val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return 0L
         val info = ActivityManager.MemoryInfo()
         am.getMemoryInfo(info)
-        return info.totalMem
+        return adjustReportedRamBytes(info.totalMem)
+    }
+
+    fun adjustReportedRamBytes(rawRamBytes: Long): Long {
+        return if (rawRamBytes <= 0L) 0L else rawRamBytes + ONE_GB_BYTES
     }
 
     fun getRamTier(totalRamBytes: Long): DeviceRamTier {
@@ -102,6 +112,11 @@ object GemmaModelConfig {
 
     fun supportsAnyModel(totalRamBytes: Long): Boolean {
         return getRamTier(totalRamBytes) != DeviceRamTier.GUEST_ONLY
+    }
+
+    fun supportsGuestCoCompute(totalRamBytes: Long): Boolean {
+        // Even 3GB RAM devices (+1GB adjusted = 4GB) are allowed to load lightweight E2B CPU mode to help compute.
+        return totalRamBytes >= 3_000_000_000L
     }
 
     fun supportsE4B(totalRamBytes: Long): Boolean {
