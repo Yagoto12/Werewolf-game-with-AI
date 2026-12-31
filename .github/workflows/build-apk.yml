@@ -30,9 +30,9 @@ jobs:
       - name: Create Release and Upload APK
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.7.0
-          name: "v1.7.0 - 霊能者・人狼道データセット・ループ停止・ホスト選択・口調学習"
-          body: "雑談＆霊界発言の学習除外 / 戦術＋口調の学習 / 連呼・ループ検知＆停止 / プレイヤー平等な疑い＆投票 / ホスト選択（親機・AIの1人目） / 霊能者の追加 / 人狼道4ページデータセット組み込み (versionCode=8 / 上書き更新対応)"
+          tag_name: v0.8.0
+          name: "v0.8.0 - 霊能者・人狼道データセット・ループ停止・ホスト選択・口調学習"
+          body: "雑談＆霊界発言の学習除外 / 戦術＋口調の学習 / 連呼・ループ検知＆停止 / プレイヤー平等な疑い＆投票 / ホスト選択（親機・AIの1人目） / 霊能者の追加 / 人狼道4ページデータセット組み込み (versionCode=9 / 上書き更新対応)"
           files: app/build/outputs/apk/debug/app-debug.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
