@@ -284,6 +284,16 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
     @Volatile
     private var daySpeechCount: Int = 0
 
+    @Volatile
+    private var dayDiscussionStartMs: Long = 0L
+
+    @Volatile
+    private var dayTargetDurationMs: Long = 135_000L
+
+    private val dayWrapUpNotified = AtomicBoolean(false)
+    private var nightWolfReplyJob: Job? = null
+    private var nightLoverReplyJob: Job? = null
+
     private val publicPsychicCoSpeakers = mutableSetOf<String>()
     private val seerBlackAccusedIds = mutableSetOf<String>()
     private val aiPrivateStances = mutableMapOf<String, String>()
@@ -1810,6 +1820,7 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
         if (state.phase == GamePhase.DAY_DISCUSSION) return
         val config = state.config
         daySpeechCount = 0
+        resetDayDiscussionTimer()
         val humanCount = state.players.count { it.isHuman }
         val modeLabel = if (state.isHostMultiplayer) {
             "（${humanCount}人＋AI ${config.safeTotalPlayers - humanCount}人）"
@@ -2051,9 +2062,13 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                             daySpeechCount = daySpeechCount
                         ) != PsychicCoReason.NONE
                     } == true
-                    val targetSpeeches = maxOf(6, after.alivePlayers.size + 2)
-                    if (!seerStillNeedsReport && !psychicStillNeedsReport && daySpeechCount >= targetSpeeches) {
-                        interruptibleDelay(1500L)
+                    val elapsedMs = if (dayDiscussionStartMs > 0L) {
+                        System.currentTimeMillis() - dayDiscussionStartMs
+                    } else {
+                        0L
+                    }
+                    if (!seerStillNeedsReport && !psychicStillNeedsReport && elapsedMs >= dayTargetDurationMs) {
+                        interruptibleDelay(1200L)
                         val checkState = _uiState.value
                         if (checkState.phase == GamePhase.DAY_DISCUSSION && !pendingHumanReply.get()) {
                             val hostPlayer = checkState.alivePlayers.firstOrNull { it.id == WerewolfRoster.FIRST_AI_ID }
@@ -2062,7 +2077,7 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                                     type = LogEntryType.SPEECH,
                                     speakerName = hostPlayer.name,
                                     speakerId = hostPlayer.id,
-                                    text = "そろそろ意見も出揃ったね！それじゃあ投票に移ろう！"
+                                    text = "そろそろ2分半くらい経ったね！誰を吊るか決めて投票に移ろう！"
                                 )
                             } else {
                                 appendPublicLog(
@@ -2074,9 +2089,27 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                             break
                         }
                     }
+                } else if (after.phase == GamePhase.DAY_DISCUSSION &&
+                    after.config.hostMode != GameHostMode.FIRST_AI &&
+                    dayDiscussionStartMs > 0L &&
+                    System.currentTimeMillis() - dayDiscussionStartMs >= dayTargetDurationMs &&
+                    dayWrapUpNotified.compareAndSet(false, true)
+                ) {
+                    appendPublicLog(
+                        type = LogEntryType.SYSTEM,
+                        text = "⏰ 夜明けから2分〜2分半が経ちました。誰を吊るか決まってきたら「投票へ」で投票に進みましょう！"
+                    )
+                    pushStateToGuest(force = true)
                 }
             }
         }
+    }
+
+    private fun resetDayDiscussionTimer() {
+        dayDiscussionStartMs = System.currentTimeMillis()
+        // Target 2m00s to 2m30s (120_000ms..150_000ms) from dawn to lynch decision
+        dayTargetDurationMs = Random.nextLong(120_000L, 150_001L)
+        dayWrapUpNotified.set(false)
     }
 
     private suspend fun executeSingleAiSpeech(
@@ -2565,6 +2598,10 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
     private fun stopNightChatJobs() {
         nightChatJob?.cancel()
         nightChatJob = null
+        nightWolfReplyJob?.cancel()
+        nightWolfReplyJob = null
+        nightLoverReplyJob?.cancel()
+        nightLoverReplyJob = null
         synchronized(nightAiChatJobs) {
             nightAiChatJobs.forEach { it.cancel() }
             nightAiChatJobs.clear()
@@ -2690,32 +2727,8 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
         }
         pushStateToGuest(force = true)
 
-        // Launch continuous AI night chat for AI Werewolves and AI Lovers (parallelized with Guest Gemma co-compute!)
         val livingWolves = state.players.filter { it.isAlive && it.role == Role.WEREWOLF }
         val livingLovers = state.players.filter { it.isAlive && it.role == Role.LOVER }
-        val aiWolves = livingWolves.filter { !it.isHuman }
-        val aiLovers = livingLovers.filter { !it.isHuman }
-
-        if (aiWolves.isNotEmpty() && livingWolves.size >= 2) {
-            val wolfJob = viewModelScope.launch {
-                runContinuousNightAiChat(
-                    channel = NightChatChannel.WEREWOLF,
-                    aiMembers = aiWolves,
-                    preferWorker = false
-                )
-            }
-            nightAiChatJobs.add(wolfJob)
-        }
-        if (aiLovers.isNotEmpty() && livingLovers.size >= 2) {
-            val loverJob = viewModelScope.launch {
-                runContinuousNightAiChat(
-                    channel = NightChatChannel.LOVER,
-                    aiMembers = aiLovers,
-                    preferWorker = true
-                )
-            }
-            nightAiChatJobs.add(loverJob)
-        }
 
         // Countdown timer: 60s base, +30s extension allowed, vibrate & unlock target at <=10s, +5s if selected at <=3s
         val hasHumanWolf = livingWolves.any { it.isHuman }
@@ -2758,63 +2771,103 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    private suspend fun runContinuousNightAiChat(
-        channel: NightChatChannel,
-        aiMembers: List<Player>,
-        preferWorker: Boolean
-    ) {
-        var idx = 0
-        while (kotlin.coroutines.coroutineContext.isActive) {
-            if (_uiState.value.phase != GamePhase.NIGHT_ACTION) break
-            if (nightTimerSec.get() <= 2) break
-            val ai = aiMembers[idx % aiMembers.size]
-            idx++
-
-            val state = _uiState.value
-            val aliasMapper = PromptAliasMapper.create(state.players)
-            val aliveNames = state.alivePlayers.joinToString("、") { aliasMapper.promptNameOf(it) }
-            val historyList = if (channel == NightChatChannel.WEREWOLF) {
-                synchronized(nightWolfMessages) { nightWolfMessages.takeLast(8) }
-            } else {
-                synchronized(nightLoverMessages) { nightLoverMessages.takeLast(8) }
-            }
-            val historyText = if (historyList.isEmpty()) {
-                "まだ夜の相談は始まっていないよ。"
-            } else {
-                historyList.joinToString("\n") { "${it.speakerName}: ${it.text}" }
-            }
-            val rolePrompt = if (channel == NightChatChannel.WEREWOLF) {
-                "あなたは人狼の「${aliasMapper.promptNameOf(ai)}」。今は夜の秘密チャット（人狼同士だけ）だよ。今夜誰を襲撃するか、明日の昼どう動くかを仲間の人狼とテンポよく1〜2文で相談して！抽象論や「空気」の話は禁止、必ず具体的な生存者名（$aliveNames）を出して話して。"
-            } else {
-                "あなたは恋人の「${aliasMapper.promptNameOf(ai)}」。今は夜の秘密チャット（恋人2人だけ）だよ。2人で生き残るために明日の昼どう振る舞うか、誰を警戒するかを恋人とテンポよく1〜2文で相談して！抽象論や「空気」の話は禁止、具体的な生存者名（$aliveNames）を出して話して。"
-            }
-            val userPrompt = "残り${nightTimerSec.get()}秒。\nこれまでの秘密チャット:\n$historyText\n${aliasMapper.promptNameOf(ai)}として短く1〜2文で返して。"
-
-            val useWorkerNow = preferWorker || (idx % 2 == 0)
-            val raw = generateWithWorkerOrLocal(
-                systemInstruction = rolePrompt,
-                userPrompt = userPrompt,
-                temperature = ai.thinkingProfile.temperature,
-                maxOutputTokens = 90,
-                preferWorker = useWorkerNow
-            )
-            if (_uiState.value.phase != GamePhase.NIGHT_ACTION) break
-            val loopClean = RepetitionDetector.detectIntraTurnLoop(raw).cleanText.trim()
-            val philoCheck = RepetitionDetector.detectOffTopicPhilosophy(loopClean)
-            val finalText = if (philoCheck.isLooping || philoCheck.cleanText.isBlank()) {
-                val sample = state.alivePlayers.filter { it.id != ai.id }.randomOrNull(Random)?.name ?: "あいつ"
-                if (channel == NightChatChannel.WEREWOLF) {
-                    "今夜は${sample}あたりを狙うのが良さそうじゃない？どう思う？"
-                } else {
-                    "明日は${sample}の動きに気をつけつつ、お互い目立たないように生き残ろう！"
-                }
-            } else {
-                aliasMapper.toDisplayText(philoCheck.cleanText).trim()
-            }
-
-            appendNightChatMessage(channel, ai.id, ai.name, finalText)
-            delay(Random.nextLong(600L, 1200L))
+    /**
+     * Replies once per living AI member in the given night channel after a human sends a message.
+     * Avoids spammy secret-agent monologues and uses casual strategy-oriented wording.
+     */
+    private fun triggerNightAiRepliesOnceEach(channel: NightChatChannel) {
+        val state = _uiState.value
+        if (state.phase != GamePhase.NIGHT_ACTION) return
+        val aiMembers = when (channel) {
+            NightChatChannel.WEREWOLF -> state.players.filter { it.isAlive && !it.isHuman && it.role == Role.WEREWOLF }
+            NightChatChannel.LOVER -> state.players.filter { it.isAlive && !it.isHuman && it.role == Role.LOVER }
         }
+        if (aiMembers.isEmpty()) return
+
+        val previousJob = if (channel == NightChatChannel.WEREWOLF) nightWolfReplyJob else nightLoverReplyJob
+        previousJob?.cancel()
+
+        val newJob = viewModelScope.launch {
+            aiMembers.forEachIndexed { idx, ai ->
+                if (_uiState.value.phase != GamePhase.NIGHT_ACTION) return@launch
+                if (nightTimerSec.get() <= 2) return@launch
+
+                val currentState = _uiState.value
+                val aliasMapper = PromptAliasMapper.create(currentState.players)
+                val targetPool = if (channel == NightChatChannel.WEREWOLF) {
+                    currentState.alivePlayers.filter { !it.role.countsAsWerewolf }
+                } else {
+                    currentState.alivePlayers.filter { it.role != Role.LOVER }
+                }
+                val candidateNames = targetPool.joinToString("、") { aliasMapper.promptNameOf(it) }
+                val historyList = if (channel == NightChatChannel.WEREWOLF) {
+                    synchronized(nightWolfMessages) { nightWolfMessages.takeLast(6) }
+                } else {
+                    synchronized(nightLoverMessages) { nightLoverMessages.takeLast(6) }
+                }
+                val historyText = if (historyList.isEmpty()) {
+                    "まだ相談はないよ。"
+                } else {
+                    historyList.joinToString("\n") { "${it.speakerName}: ${it.text}" }
+                }
+
+                // Werewolves mostly stay hidden (潜伏 ~80%), occasionally consider bluffing another role CO (~20%).
+                val prefersBluffCo = channel == NightChatChannel.WEREWOLF && Random.nextFloat() < 0.20f
+                val rolePrompt = if (channel == NightChatChannel.WEREWOLF) {
+                    val moveHint = if (prefersBluffCo) {
+                        "明日は状況を見て占い師や霊能者など他職業COで攪乱するのもアリかなと軽く触れる"
+                    } else {
+                        "明日は基本「潜伏」して普通の村人に紛れて動くのが無難かなと話す"
+                    }
+                    "あなたは友達と人狼ゲームを遊んでいる人狼役「${aliasMapper.promptNameOf(ai)}」だよ。" +
+                        "物騒な作戦会議・別班・軍隊っぽい怖い口調は絶対禁止！普通のゲーム攻略として明るくカジュアルなタメ口で1〜2文だけ話して。" +
+                        "話す内容は次の2点：①明日誰を吊りたそうか（または今夜誰を狙うか / 候補: $candidateNames） ②明日の自分の動き（$moveHint）。"
+                } else {
+                    "あなたは友達と人狼ゲームを遊んでいる恋人役「${aliasMapper.promptNameOf(ai)}」だよ。" +
+                        "怖い口調や大げさな作戦会議っぽい言い回しは絶対禁止！普通のゲーム攻略としてカジュアルなタメ口で1〜2文だけ話して。" +
+                        "恋人攻略（露骨に相方を庇わない・別の論点を作る・投票先は必要に応じてずらす・2人生存を最優先）をもとに、" +
+                        "明日の動き方と警戒したい相手（候補: $candidateNames）を軽く相談して。"
+                }
+                val userPrompt = "残り${nightTimerSec.get()}秒。\n直近のチャット:\n$historyText\n${aliasMapper.promptNameOf(ai)}として、人の発言に1回だけ短く（1〜2文）返信して。"
+
+                val useWorkerNow = (channel == NightChatChannel.LOVER) || (idx % 2 == 1)
+                val raw = generateWithWorkerOrLocal(
+                    systemInstruction = rolePrompt,
+                    userPrompt = userPrompt,
+                    temperature = ai.thinkingProfile.temperature,
+                    maxOutputTokens = 95,
+                    preferWorker = useWorkerNow
+                )
+                if (_uiState.value.phase != GamePhase.NIGHT_ACTION) return@launch
+                val loopClean = RepetitionDetector.detectIntraTurnLoop(raw).cleanText.trim()
+                val philoCheck = RepetitionDetector.detectOffTopicPhilosophy(loopClean)
+                val finalText = if (philoCheck.isLooping || philoCheck.cleanText.isBlank()) {
+                    val sample = targetPool.randomOrNull(Random)?.name ?: "あの子"
+                    if (channel == NightChatChannel.WEREWOLF) {
+                        if (prefersBluffCo) {
+                            "明日は${sample}あたりを吊り候補に誘導しつつ、流れ次第で他役職COしてみるのもありかなー？"
+                        } else {
+                            "まずは${sample}あたりが狙い目かな。俺は基本そのまま潜伏して村人っぽく紛れるよ！"
+                        }
+                    } else {
+                        "露骨に庇うとバレるから、明日は${sample}の話題を出しつつ自然に離れて動こう！"
+                    }
+                } else {
+                    aliasMapper.toDisplayText(philoCheck.cleanText).trim()
+                }
+
+                appendNightChatMessage(channel, ai.id, ai.name, finalText)
+                if (idx < aiMembers.lastIndex) {
+                    delay(Random.nextLong(500L, 900L))
+                }
+            }
+        }
+        if (channel == NightChatChannel.WEREWOLF) {
+            nightWolfReplyJob = newJob
+        } else {
+            nightLoverReplyJob = newJob
+        }
+        nightAiChatJobs.add(newJob)
     }
 
     private fun appendNightChatMessage(
@@ -2892,6 +2945,8 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
             else -> return
         }
         appendNightChatMessage(channel, speakerId, speakerName, text)
+        // AI speaks only ONCE per AI after a human sends a message (no continuous spam).
+        triggerNightAiRepliesOnceEach(channel)
     }
 
     fun requestNightChatExtension() {
@@ -3056,6 +3111,7 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
             lastSpeakerId = null
             lastSpeechText = null
             daySpeechCount = 0
+            resetDayDiscussionTimer()
             seerCoPendingToday = nextDay >= 2 && state.config.safeSeerCount > 0
             interruptForPhaseChange.set(false)
             setAllGuestsNightSubPhase(NightSubPhase.NONE)
@@ -3371,6 +3427,7 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
             lastSpeakerId = null
             lastSpeechText = null
             daySpeechCount = 0
+            resetDayDiscussionTimer()
             seerCoPendingToday = nextDay >= 2 && state.config.safeSeerCount > 0
             interruptForPhaseChange.set(false)
             setAllGuestsNightSubPhase(NightSubPhase.NONE)
@@ -3878,6 +3935,7 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
             生存者: $aliveNames
             $roleHint$hostHint$myStance$learningBlock
             絶対ルール:
+            ・昼の議論は開始（夜明け）から約2分〜2分半で誰を吊るか決めて投票へ進む方針だよ。序盤は疑問出し、中盤は候補絞り、終盤は具体的な吊り先1人にまとめよう。
             ・抽象的な哲学談義（「空気とは何か」「何とは何か」「本質とは」「意味の定義」など）は絶対禁止！必ず具体的な生存者の名前・発言内容・役職CO・投票先について話すこと。
             ・生存者全員（${humanPromptNames}も含む）が平等に人狼の可能性があるよ。特定の人を贔屓せず、発言が少ない・矛盾がある・曖昧だと思ったら誰であっても遠慮なく名指しで疑い、怪しければ迷わず投票しよう。
             ・同じ文や同じフレーズを繰り返さない。他の人の言い回しもそのままオウム返しせず、必ず「${aliasMapper.promptNameOf(ai)}」ならではの思考回路と口癖で自分の意見を出して。
@@ -3899,6 +3957,21 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
     ): String {
         val aiPromptName = aliasMapper.promptNameOf(ai)
         val recent = formatRecentLogs(state.logs, state.players, aliasMapper, limit = 14)
+        val elapsedSec = if (dayDiscussionStartMs > 0L) {
+            ((System.currentTimeMillis() - dayDiscussionStartMs) / 1000L).coerceAtLeast(0L)
+        } else {
+            0L
+        }
+        val targetSec = (dayTargetDurationMs / 1000L).coerceAtLeast(120L)
+        val remainingSec = (targetSec - elapsedSec).coerceAtLeast(0L)
+        val pacingHint = when {
+            remainingSec <= 30L ->
+                "【終盤・残り約${remainingSec}秒】もうすぐ2分〜2分半！そろそろ誰を吊るか具体的な1人に絞って投票先を提案しよう。"
+            remainingSec <= 75L ->
+                "【中盤・残り約${remainingSec}秒】怪しい候補を2〜3人に絞り、理由を比べて議論を前に進めよう。"
+            else ->
+                "【序盤・残り約${remainingSec}秒】気になる発言への質問や違和感を出して材料を集めよう。"
+        }
         val actionHint = when {
             isMandatorySeerCoTurn && ai.role == Role.SEER -> {
                 val latest = state.seerResultsByPlayer[ai.id]?.lastOrNull()
@@ -3939,7 +4012,7 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
             }
         }
         return """
-            今は${state.day}日目の昼の自由議論中だよ。
+            今は${state.day}日目の昼の自由議論中だよ。$pacingHint
             $recent
             ${aiPromptName}として発言して。$actionHint
         """.trimIndent()

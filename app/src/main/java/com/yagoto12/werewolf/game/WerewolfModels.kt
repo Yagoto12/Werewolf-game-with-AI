@@ -579,6 +579,8 @@ object WerewolfRoster {
         return base
     }
 
+    const val DEFAULT_HUMAN_PAIRING_BOOST_PROB = 0.25f
+
     fun createPlayers(
         config: GameConfig = GameConfig(),
         customAiNames: List<String> = DEFAULT_AI_NAMES,
@@ -586,7 +588,8 @@ object WerewolfRoster {
         includeGuest: Boolean = false,
         hostName: String = "あなた",
         guestName: String = "ゲスト",
-        guestPlayers: List<Pair<String, String>> = emptyList()
+        guestPlayers: List<Pair<String, String>> = emptyList(),
+        humanPairingBoostProb: Float = DEFAULT_HUMAN_PAIRING_BOOST_PROB
     ): List<Player> {
         val resolvedGuests = when {
             guestPlayers.isNotEmpty() -> guestPlayers.take(MAX_HUMAN_PLAYERS - 1)
@@ -627,9 +630,24 @@ object WerewolfRoster {
             template.copy(name = resolvedNames[index])
         }
         val basePlayers = humans + ais
+        val humanIndexSet = (0 until humans.size).toSet()
 
-        val indices = basePlayers.indices.shuffled(random)
+        val indices = basePlayers.indices.shuffled(random).toMutableList()
         var cursor = 0
+        val wolfCount = config.safeWerewolfCount.coerceAtMost(indices.size)
+        if (humans.size >= 2 && wolfCount >= 2 && humanPairingBoostProb > 0f) {
+            val wolfSlice = indices.subList(0, wolfCount)
+            val humanWolves = wolfSlice.filter { it in humanIndexSet }
+            val aiWolfPos = wolfSlice.indexOfFirst { it !in humanIndexSet }
+            val candidateHumanPos = (wolfCount until indices.size).firstOrNull { indices[it] in humanIndexSet }
+            if (humanWolves.size == 1 && aiWolfPos >= 0 && candidateHumanPos != null &&
+                random.nextFloat() < humanPairingBoostProb
+            ) {
+                val tmp = indices[aiWolfPos]
+                indices[aiWolfPos] = indices[candidateHumanPos]
+                indices[candidateHumanPos] = tmp
+            }
+        }
         val werewolfIndices = indices.subList(cursor, (cursor + config.safeWerewolfCount).coerceAtMost(indices.size)).toSet()
         cursor = (cursor + config.safeWerewolfCount).coerceAtMost(indices.size)
         val seerIndices = indices.subList(cursor, (cursor + config.safeSeerCount).coerceAtMost(indices.size)).toSet()
@@ -643,6 +661,20 @@ object WerewolfRoster {
         val madmanIndices = indices.subList(cursor, (cursor + config.safeMadmanCount).coerceAtMost(indices.size)).toSet()
         cursor = (cursor + config.safeMadmanCount).coerceAtMost(indices.size)
         val loverIndices = if (config.safeLoversCount == 2 && cursor + 2 <= indices.size) {
+            if (humans.size >= 2 && humanPairingBoostProb > 0f) {
+                val loverSlice = indices.subList(cursor, cursor + 2)
+                val humanLovers = loverSlice.filter { it in humanIndexSet }
+                val aiLoverPos = loverSlice.indexOfFirst { it !in humanIndexSet }
+                val candidateHumanPos = (cursor + 2 until indices.size).firstOrNull { indices[it] in humanIndexSet }
+                if (humanLovers.size == 1 && aiLoverPos >= 0 && candidateHumanPos != null &&
+                    random.nextFloat() < humanPairingBoostProb
+                ) {
+                    val globalAiPos = cursor + aiLoverPos
+                    val tmp = indices[globalAiPos]
+                    indices[globalAiPos] = indices[candidateHumanPos]
+                    indices[candidateHumanPos] = tmp
+                }
+            }
             indices.subList(cursor, cursor + 2).toSet()
         } else {
             emptySet()

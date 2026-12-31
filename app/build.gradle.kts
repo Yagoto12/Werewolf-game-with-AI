@@ -11,7 +11,7 @@ android {
         applicationId = "com.yagoto12.werewolf"
         minSdk = 26
         targetSdk = 35
-        versionCode = 13
+        versionCode = 14
         versionName = "x.8.0(Beta)"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

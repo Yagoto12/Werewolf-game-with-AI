@@ -782,4 +782,39 @@ class WerewolfRosterTest {
         assertTrue(decoded.nightCanSelectTarget)
         assertEquals(1, decoded.nightVibrateTrigger)
     }
+
+    @Test
+    fun multiplayerPairingBiasPairsBothHumansWhenBoostIsEnabled() {
+        val config = GameConfig(
+            totalPlayers = 8,
+            werewolfCount = 2,
+            seerCount = 1,
+            loversCount = 2
+        )
+        var baselineWolfPairs = 0
+        var boostedWolfPairs = 0
+        var baselineLoverPairs = 0
+        var boostedLoverPairs = 0
+        for (seed in 1..400) {
+            val base = WerewolfRoster.createPlayers(
+                config = config,
+                random = Random(seed),
+                guestPlayers = listOf("guest" to "子1"),
+                humanPairingBoostProb = 0.0f
+            )
+            if (base.count { it.isHuman && it.role == Role.WEREWOLF } == 2) baselineWolfPairs++
+            if (base.count { it.isHuman && it.role == Role.LOVER } == 2) baselineLoverPairs++
+
+            val boosted = WerewolfRoster.createPlayers(
+                config = config,
+                random = Random(seed),
+                guestPlayers = listOf("guest" to "子1"),
+                humanPairingBoostProb = 1.0f
+            )
+            if (boosted.count { it.isHuman && it.role == Role.WEREWOLF } == 2) boostedWolfPairs++
+            if (boosted.count { it.isHuman && it.role == Role.LOVER } == 2) boostedLoverPairs++
+        }
+        assertTrue(boostedWolfPairs > baselineWolfPairs)
+        assertTrue(boostedLoverPairs > baselineLoverPairs)
+    }
 }
