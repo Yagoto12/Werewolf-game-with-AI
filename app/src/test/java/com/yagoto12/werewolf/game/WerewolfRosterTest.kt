@@ -817,4 +817,28 @@ class WerewolfRosterTest {
         assertTrue(boostedWolfPairs > baselineWolfPairs)
         assertTrue(boostedLoverPairs > baselineLoverPairs)
     }
+
+    @Test
+    fun incrementalLogAndNightMessageCodecsRoundTrip() {
+        val log = GameLogEntry(
+            id = 42L,
+            type = LogEntryType.SPEECH,
+            speakerName = "アリス",
+            speakerId = "ai_1",
+            text = "2日目の占いCO！ボブは人間だったよ。",
+            isStreaming = true
+        )
+        val decodedLog = MultiplayerCodec.decodeLogUpsert(MultiplayerCodec.encodeLogUpsert(log))
+        assertEquals(log, decodedLog)
+
+        val nightMsg = NightChatMessage(
+            id = 7L,
+            channel = NightChatChannel.WEREWOLF,
+            speakerId = "ai_2",
+            speakerName = "ボブ",
+            text = "明日は潜伏しつつチャーリーを狙おう！"
+        )
+        val decodedNight = MultiplayerCodec.decodeNightMessage(MultiplayerCodec.encodeNightMessage(nightMsg))
+        assertEquals(nightMsg, decodedNight)
+    }
 }

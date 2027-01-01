@@ -78,6 +78,51 @@ object MultiplayerCodec {
         }
     }
 
+    fun encodeLogUpsert(entry: GameLogEntry): JSONObject {
+        return JSONObject().apply {
+            put("id", entry.id)
+            put("type", entry.type.name)
+            put("speakerName", entry.speakerName ?: "")
+            put("speakerId", entry.speakerId ?: "")
+            put("text", entry.text)
+            put("isStreaming", entry.isStreaming)
+        }
+    }
+
+    fun decodeLogUpsert(obj: JSONObject): GameLogEntry {
+        return GameLogEntry(
+            id = obj.optLong("id", 0L),
+            type = runCatching { LogEntryType.valueOf(obj.optString("type")) }
+                .getOrDefault(LogEntryType.SYSTEM),
+            speakerName = obj.optString("speakerName").takeIf { it.isNotBlank() },
+            speakerId = obj.optString("speakerId").takeIf { it.isNotBlank() },
+            text = obj.optString("text"),
+            isStreaming = obj.optBoolean("isStreaming", false)
+        )
+    }
+
+    fun encodeNightMessage(msg: NightChatMessage): JSONObject {
+        return JSONObject().apply {
+            put("id", msg.id)
+            put("channel", msg.channel.name)
+            put("speakerId", msg.speakerId)
+            put("speakerName", msg.speakerName)
+            put("text", msg.text)
+        }
+    }
+
+    fun decodeNightMessage(obj: JSONObject): NightChatMessage {
+        val channel = runCatching { NightChatChannel.valueOf(obj.optString("channel")) }
+            .getOrDefault(NightChatChannel.WEREWOLF)
+        return NightChatMessage(
+            id = obj.optLong("id", 0L),
+            channel = channel,
+            speakerId = obj.optString("speakerId"),
+            speakerName = obj.optString("speakerName"),
+            text = obj.optString("text")
+        )
+    }
+
     /**
      * Masks secret roles when sending state to a Guest so the Guest cannot peek at
      * other players' roles before GAME_OVER. Fellow werewolves see each other, and
