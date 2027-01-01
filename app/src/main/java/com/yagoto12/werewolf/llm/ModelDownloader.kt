@@ -54,6 +54,14 @@ object ModelDownloader {
 
             val responseCode = connection.responseCode
             if (responseCode != HttpURLConnection.HTTP_OK) {
+                if (responseCode == HttpURLConnection.HTTP_UNAUTHORIZED ||
+                    responseCode == HttpURLConnection.HTTP_FORBIDDEN
+                ) {
+                    throw IOException(
+                        "${variant.displayName} はライセンス同意が必要なモデルのため直接ダウンロードできません (HTTP $responseCode)。" +
+                            "端末の ${targetFile.name} に配置するか、認証不要のミラーをご利用ください。"
+                    )
+                }
                 throw IOException("Failed to download model: HTTP $responseCode")
             }
 

@@ -870,4 +870,58 @@ class WerewolfRosterTest {
         )
         assertTrue(players.filter { it.id != "ai_1" }.any { lynchOpinion.contains(it.name) })
     }
+
+    @Test
+    fun gemma31bIsGuestOnlyAndHostSelectableExcludesIt() {
+        val g3 = com.yagoto12.werewolf.llm.GemmaModelVariant.G3_1B
+        assertTrue(g3.guestOnly)
+        assertFalse(com.yagoto12.werewolf.llm.GemmaModelVariant.hostSelectableEntries.contains(g3))
+        assertTrue(com.yagoto12.werewolf.llm.GemmaModelVariant.hostSelectableEntries.contains(com.yagoto12.werewolf.llm.GemmaModelVariant.E2B))
+    }
+
+    @Test
+    fun assignAiComputeOwnersGivesGuestTwoToFourAndSplitsPairs() {
+        val players = listOf(
+            Player(WerewolfRoster.HOST_PLAYER_ID, "親機", true, "", Role.VILLAGER, true),
+            Player(WerewolfRoster.GUEST_PLAYER_ID, "子機", true, "", Role.VILLAGER, true),
+            Player("ai_1", "アリス", false, "", Role.WEREWOLF, true),
+            Player("ai_2", "ボブ", false, "", Role.WEREWOLF, true),
+            Player("ai_3", "チャーリー", false, "", Role.LOVER, true),
+            Player("ai_4", "デイジー", false, "", Role.LOVER, true),
+            Player("ai_5", "エレン", false, "", Role.VILLAGER, true),
+            Player("ai_6", "フランク", false, "", Role.VILLAGER, true)
+        )
+
+        val noWorker = WerewolfRoster.assignAiComputeOwners(players, emptyList(), random = Random(1))
+        assertTrue(noWorker.values.all { it == WerewolfRoster.HOST_DEVICE_ID })
+
+        var splitCountZeroBoost = 0
+        var splitCountHighBoost = 0
+        val trials = 200
+        for (seed in 0 until trials) {
+            val ownersBase = WerewolfRoster.assignAiComputeOwners(
+                players = players,
+                aiWorkerDeviceIds = listOf("conn_1"),
+                splitPairBoostProb = 0f,
+                random = Random(seed)
+            )
+            val guestCount = ownersBase.values.count { it == "conn_1" }
+            assertTrue("Expected 2..4 AIs on guest worker, got $guestCount", guestCount in 2..4)
+            if (ownersBase["ai_1"] != ownersBase["ai_2"]) splitCountZeroBoost++
+
+            val ownersBoost = WerewolfRoster.assignAiComputeOwners(
+                players = players,
+                aiWorkerDeviceIds = listOf("conn_1"),
+                splitPairBoostProb = 0.8f,
+                random = Random(seed)
+            )
+            val guestCountBoost = ownersBoost.values.count { it == "conn_1" }
+            assertTrue("Expected 2..4 AIs on guest worker after boost, got $guestCountBoost", guestCountBoost in 2..4)
+            if (ownersBoost["ai_1"] != ownersBoost["ai_2"]) splitCountHighBoost++
+        }
+        assertTrue(
+            "Expected split pair boost to increase split count ($splitCountHighBoost > $splitCountZeroBoost)",
+            splitCountHighBoost > splitCountZeroBoost
+        )
+    }
 }

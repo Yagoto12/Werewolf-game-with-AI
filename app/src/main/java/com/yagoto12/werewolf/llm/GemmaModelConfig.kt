@@ -22,8 +22,20 @@ enum class GemmaModelVariant(
     val tempFileName: String,
     val downloadUrl: String,
     val minValidSizeBytes: Long,
-    val approxSizeLabel: String
+    val approxSizeLabel: String,
+    val guestOnly: Boolean = false
 ) {
+    G3_1B(
+        id = "g3_1b",
+        displayName = "Gemma 3 1B",
+        shortName = "3 1B (子機専用)",
+        fileName = "gemma3-1b-it-int4.litertlm",
+        tempFileName = "gemma3-1b-it-int4.litertlm.tmp",
+        downloadUrl = "https://huggingface.co/litert-community/Gemma3-1B-IT/resolve/main/gemma3-1b-it-int4.litertlm",
+        minValidSizeBytes = 400_000_000L,
+        approxSizeLabel = "約 584 MB",
+        guestOnly = true
+    ),
     E2B(
         id = "e2b",
         displayName = "Gemma 4 E2B",
@@ -49,6 +61,9 @@ enum class GemmaModelVariant(
         fun fromId(id: String?): GemmaModelVariant {
             return entries.firstOrNull { it.id == id } ?: E2B
         }
+
+        val hostSelectableEntries: List<GemmaModelVariant>
+            get() = entries.filterNot { it.guestOnly }
     }
 }
 

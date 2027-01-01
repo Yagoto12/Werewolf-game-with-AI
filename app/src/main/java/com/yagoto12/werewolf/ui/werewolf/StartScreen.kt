@@ -56,6 +56,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -135,6 +136,7 @@ fun WerewolfStartScreen(
     onUpdateCpuName: (Int, String) -> Unit,
     onResetCpuNames: () -> Unit,
     onSelectModel: (GemmaModelVariant) -> Unit,
+    onToggleGuestGemma31b: (Boolean) -> Unit,
     onResetLearning: () -> Unit,
     onDownloadModel: () -> Unit,
     onCancelDownload: () -> Unit,
@@ -257,10 +259,13 @@ fun WerewolfStartScreen(
             Spacer(modifier = Modifier.height(4.dp))
 
             val modelTag = if (uiState.ramTier == DeviceRamTier.GUEST_ONLY) {
-                if (uiState.supportsGuestCoCompute) {
-                    "Ver x.8.0(Beta) ・ 子機専用（AI並列思考お手伝い対応）"
-                } else {
-                    "Ver x.8.0(Beta) ・ 子機専用モード（親機AIで動作）"
+                when {
+                    uiState.supportsGuestCoCompute && uiState.isGuestGemma31bEnabled ->
+                        "Ver x.8.0(Beta) ・ 子機専用（Gemma 3 1B ON・2〜4人並列思考）"
+                    uiState.supportsGuestCoCompute ->
+                        "Ver x.8.0(Beta) ・ 子機専用（Gemma 3 1B OFF・親機AIで動作）"
+                    else ->
+                        "Ver x.8.0(Beta) ・ 子機専用モード（親機AIで動作）"
                 }
             } else {
                 "Ver x.8.0(Beta) ・ Powered by ${uiState.selectedModel.displayName}"
@@ -487,12 +492,14 @@ fun WerewolfStartScreen(
                 modelStatus = uiState.modelStatus,
                 ramTier = uiState.ramTier,
                 supportsGuestCoCompute = uiState.supportsGuestCoCompute,
+                isGuestGemma31bEnabled = uiState.isGuestGemma31bEnabled,
                 activeCoComputeWorkers = uiState.activeCoComputeWorkers,
                 selectedModel = uiState.selectedModel,
                 totalRamBytes = uiState.totalRamBytes,
                 isE4BSupported = uiState.isE4BSupported,
                 selectedBackend = uiState.selectedBackend,
                 onSelectModel = onSelectModel,
+                onToggleGuestGemma31b = onToggleGuestGemma31b,
                 onDownloadModel = onDownloadModel,
                 onCancelDownload = onCancelDownload,
                 onRecheckModel = onRecheckModel,
@@ -1251,12 +1258,14 @@ private fun ModelStatusCard(
     modelStatus: ModelStatus,
     ramTier: DeviceRamTier,
     supportsGuestCoCompute: Boolean,
+    isGuestGemma31bEnabled: Boolean,
     activeCoComputeWorkers: Int,
     selectedModel: GemmaModelVariant,
     totalRamBytes: Long,
     isE4BSupported: Boolean,
     selectedBackend: LlmBackendType,
     onSelectModel: (GemmaModelVariant) -> Unit,
+    onToggleGuestGemma31b: (Boolean) -> Unit,
     onDownloadModel: () -> Unit,
     onCancelDownload: () -> Unit,
     onRecheckModel: () -> Unit,
@@ -1298,7 +1307,7 @@ private fun ModelStatusCard(
             if (activeCoComputeWorkers > 0) {
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "⚡ 子機 ${activeCoComputeWorkers}台がGemma並列思考（2人以上同時思考）に参加中！",
+                    text = "⚡ 子機 ${activeCoComputeWorkers}台がAI並列思考（2〜4人同時担当）に参加中！",
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.tertiary
                 )
@@ -1307,11 +1316,36 @@ private fun ModelStatusCard(
             if (ramTier == DeviceRamTier.GUEST_ONLY) {
                 Spacer(modifier = Modifier.height(8.dp))
                 if (supportsGuestCoCompute) {
-                    Text(
-                        text = "子機専用端末ですが、RAM 3GB以上のためGemma E2B（軽量CPU実行）を起動して親機の並列AI思考を手伝えます！",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(
+                                text = "Gemma 3 1B を子機AIで使う",
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold)
+                            )
+                            Text(
+                                text = "子機としてのみ2〜4プレイヤーの思考を担当し、親機と同時にチャットします（ON/OFF切替可）。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = isGuestGemma31bEnabled,
+                            onCheckedChange = onToggleGuestGemma31b
+                        )
+                    }
+                    if (!isGuestGemma31bEnabled) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "現在OFF: 親機のAIのみで遊びます。必要なときにいつでもONにできます。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        return@Column
+                    }
                 } else {
                     Text(
                         text = "メモリが 3GB 未満のため、この端末ではAIモデルを実行できません。子機として親機に接続すれば一緒に遊べます！",
@@ -1325,7 +1359,7 @@ private fun ModelStatusCard(
             if (isE4BSupported) {
                 Spacer(modifier = Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GemmaModelVariant.entries.forEach { variant ->
+                    GemmaModelVariant.hostSelectableEntries.forEach { variant ->
                         FilterChip(
                             selected = selectedModel == variant,
                             onClick = { onSelectModel(variant) },

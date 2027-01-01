@@ -123,6 +123,7 @@ fun WerewolfApp(
                 onUpdateCpuName = { index, name -> viewModel.updateCpuName(index, name) },
                 onResetCpuNames = { viewModel.resetCpuNames() },
                 onSelectModel = { viewModel.selectModel(it) },
+                onToggleGuestGemma31b = { viewModel.setGuestGemma31bEnabled(it) },
                 onResetLearning = { viewModel.resetLearning() },
                 onDownloadModel = { viewModel.startDownload() },
                 onCancelDownload = { viewModel.cancelDownload() },
@@ -323,7 +324,7 @@ private fun WerewolfGameScreen(
                             .fillMaxWidth()
                     )
 
-                    if (uiState.isAiThinking || uiState.activeSpeakerName != null) {
+                    if (uiState.isAiThinking || uiState.sendingAiNames.isNotEmpty() || uiState.activeSpeakerName != null) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -333,7 +334,7 @@ private fun WerewolfGameScreen(
                             CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "${uiState.activeSpeakerName ?: "AI"} が発言中…（送信してもAI生成は止まりません）",
+                                text = "送信中…",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -992,7 +993,7 @@ private fun GameLogList(
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = if (entry.text.isEmpty() && entry.isStreaming) "..." else entry.text,
+                                    text = if (entry.isStreaming) "送信中…" else entry.text,
                                     style = MaterialTheme.typography.bodyMedium
                                 )
                             }

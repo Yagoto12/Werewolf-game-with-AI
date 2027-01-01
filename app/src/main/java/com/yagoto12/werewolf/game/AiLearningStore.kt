@@ -476,11 +476,20 @@ class AiLearningStore(context: Context) {
         prefs.edit().putString(KEY_MODEL_VARIANT, variant.id).apply()
     }
 
+    fun loadGuestGemma31bEnabled(): Boolean {
+        return prefs.getBoolean(KEY_GUEST_G3_1B_ENABLED, true)
+    }
+
+    fun saveGuestGemma31bEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_GUEST_G3_1B_ENABLED, enabled).apply()
+    }
+
     companion object {
         private const val PREFS_NAME = "werewolf_ai_learning"
         private const val KEY_SNAPSHOT = "snapshot_json"
         private const val KEY_CPU_NAMES = "cpu_names_json"
         private const val KEY_MY_NAME = "my_player_name"
         private const val KEY_MODEL_VARIANT = "selected_model_variant"
+        private const val KEY_GUEST_G3_1B_ENABLED = "guest_g3_1b_enabled"
     }
 }

@@ -60,7 +60,9 @@ data class WerewolfUiState(
     val totalRamBytes: Long = 0L,
     val ramTier: DeviceRamTier = DeviceRamTier.E2B_ONLY,
     val supportsGuestCoCompute: Boolean = false,
+    val isGuestGemma31bEnabled: Boolean = true,
     val activeCoComputeWorkers: Int = 0,
+    val sendingAiNames: Set<String> = emptySet(),
     val selectedBackend: LlmBackendType = LlmBackendType.GPU,
     val multiplayerMode: MultiplayerMode = MultiplayerMode.SOLO,
     val connectionTransportMode: ConnectionTransportMode = ConnectionTransportMode.WIFI_LAN,
@@ -193,6 +195,7 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
         var nightSubPhase: NightSubPhase = NightSubPhase.NONE,
         var workerReady: Boolean = false,
         var workerBusy: Boolean = false,
+        var workerModelId: String = "",
         val visibleLogs: MutableList<GameLogEntry> = java.util.Collections.synchronizedList(mutableListOf())
     )
 
@@ -208,6 +211,11 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
 
     private var downloadJob: Job? = null
     private var autoDiscussionJob: Job? = null
+    private val guestWorkerDiscussionJobs = java.util.concurrent.ConcurrentHashMap<String, Job>()
+    private val aiComputeOwnerByPlayerId = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val lastGuestWorkerSpeakerByConnId = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val sendingAiNamesLock = Any()
+    private val activeSendingAiNames = mutableSetOf<String>()
     private var dayMilestoneJob: Job? = null
     private var aiVotePrecomputeJob: Job? = null
     private var hostAutoStartJob: Job? = null
@@ -316,9 +324,11 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
         val totalRam = GemmaModelConfig.getTotalRamBytes(application)
         val ramTier = GemmaModelConfig.getRamTier(totalRam)
         val coComputeSupported = GemmaModelConfig.supportsGuestCoCompute(totalRam)
+        val guestG31bEnabled = learningStore.loadGuestGemma31bEnabled()
         val savedModel = learningStore.loadSelectedModel()
         val initialModel = when {
-            ramTier == DeviceRamTier.GUEST_ONLY -> GemmaModelVariant.E2B
+            ramTier == DeviceRamTier.GUEST_ONLY -> GemmaModelVariant.G3_1B
+            savedModel.guestOnly -> GemmaModelVariant.E2B
             savedModel == GemmaModelVariant.E4B && ramTier != DeviceRamTier.E4B_SUPPORTED -> GemmaModelVariant.E2B
             else -> savedModel
         }
@@ -327,10 +337,15 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
         } else {
             LlmBackendType.GPU
         }
+        val shouldAutoLoad = when {
+            ramTier != DeviceRamTier.GUEST_ONLY -> true
+            coComputeSupported && guestG31bEnabled -> true
+            else -> false
+        }
 
         _uiState = MutableStateFlow(
             WerewolfUiState(
-                modelStatus = if (ramTier == DeviceRamTier.GUEST_ONLY && !coComputeSupported) {
+                modelStatus = if (!shouldAutoLoad) {
                     ModelStatus.NotDownloaded
                 } else {
                     ModelStatus.Checking
@@ -339,6 +354,7 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                 totalRamBytes = totalRam,
                 ramTier = ramTier,
                 supportsGuestCoCompute = coComputeSupported,
+                isGuestGemma31bEnabled = guestG31bEnabled,
                 selectedBackend = initialBackend,
                 multiplayerMode = if (ramTier == DeviceRamTier.GUEST_ONLY) {
                     MultiplayerMode.GUEST
@@ -352,7 +368,7 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
         )
         uiState = _uiState.asStateFlow()
 
-        if (ramTier != DeviceRamTier.GUEST_ONLY || coComputeSupported) {
+        if (shouldAutoLoad) {
             checkAndLoadModel()
         }
     }
@@ -547,19 +563,30 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
     fun selectSoloMode() {
         if (!_uiState.value.canHostOrSolo) return
         disconnectMultiplayer()
+        val revertModel = _uiState.value.selectedModel.guestOnly
         _uiState.update {
             it.copy(
                 multiplayerMode = MultiplayerMode.SOLO,
+                selectedModel = if (revertModel) GemmaModelVariant.E2B else it.selectedModel,
                 connectionStatusMessage = null,
                 mergedMatchLearning = null,
                 errorMessage = null
             )
+        }
+        if (revertModel) {
+            learningStore.saveSelectedModel(GemmaModelVariant.E2B)
+            checkAndLoadModel()
         }
     }
 
     fun startHostMode() {
         if (!_uiState.value.canHostOrSolo) return
         disconnectMultiplayer()
+        if (_uiState.value.selectedModel.guestOnly) {
+            learningStore.saveSelectedModel(GemmaModelVariant.E2B)
+            _uiState.update { it.copy(selectedModel = GemmaModelVariant.E2B) }
+            checkAndLoadModel()
+        }
         val transportMode = _uiState.value.connectionTransportMode
 
         if (transportMode == ConnectionTransportMode.NEARBY_CONNECTIONS) {
@@ -1043,7 +1070,9 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
             "WORKER_READY" -> {
                 val guest = connectedGuests[clientId] ?: return
                 val ready = payload.optBoolean("ready", true)
+                val modelId = payload.optString("model", "")
                 guest.workerReady = ready
+                guest.workerModelId = if (ready) modelId else ""
                 val workerCount = connectedGuests.values.count { it.workerReady }
                 _uiState.update { it.copy(activeCoComputeWorkers = workerCount) }
             }
@@ -1097,8 +1126,36 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                         connectionStatusMessage = "「$hostName」に接続完了（現在${humanCount}人参加・統合学習${merged.totalGames}戦）。開始を待ってね！"
                     )
                 }
-                if (_uiState.value.modelStatus is ModelStatus.Ready && engine != null) {
-                    guestClient?.send("WORKER_READY", JSONObject().put("ready", true))
+                val s = _uiState.value
+                val canReportWorkerReady = s.modelStatus is ModelStatus.Ready &&
+                    engine != null &&
+                    (!s.selectedModel.guestOnly || s.isGuestGemma31bEnabled)
+                if (canReportWorkerReady) {
+                    guestClient?.send(
+                        "WORKER_READY",
+                        JSONObject()
+                            .put("ready", true)
+                            .put("model", s.selectedModel.id)
+                    )
+                }
+            }
+
+            "AI_STATUS" -> {
+                val sendingArr = payload.optJSONArray("sendingNames")
+                val names = buildSet {
+                    if (sendingArr != null) {
+                        for (i in 0 until sendingArr.length()) {
+                            val n = sendingArr.optString(i).trim()
+                            if (n.isNotEmpty()) add(n)
+                        }
+                    }
+                }
+                _uiState.update { state ->
+                    state.copy(
+                        isAiThinking = names.isNotEmpty(),
+                        sendingAiNames = names,
+                        activeSpeakerName = names.firstOrNull()
+                    )
                 }
             }
 
@@ -1436,10 +1493,16 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
     // --- Model Management ---
 
     fun selectModel(variant: GemmaModelVariant) {
-        if (!_uiState.value.canHostOrSolo) return
-        if (variant == GemmaModelVariant.E4B && !_uiState.value.isE4BSupported) return
-        if (_uiState.value.selectedModel == variant &&
-            (_uiState.value.modelStatus is ModelStatus.Ready || _uiState.value.modelStatus is ModelStatus.Loading)
+        val state = _uiState.value
+        if (variant.guestOnly) {
+            if (!state.isGuest || !state.supportsGuestCoCompute) return
+            if (!state.isGuestGemma31bEnabled) return
+        } else {
+            if (!state.canHostOrSolo) return
+            if (variant == GemmaModelVariant.E4B && !state.isE4BSupported) return
+        }
+        if (state.selectedModel == variant &&
+            (state.modelStatus is ModelStatus.Ready || state.modelStatus is ModelStatus.Loading)
         ) {
             return
         }
@@ -1449,14 +1512,56 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
         checkAndLoadModel()
     }
 
+    fun setGuestGemma31bEnabled(enabled: Boolean) {
+        val state = _uiState.value
+        if (!state.supportsGuestCoCompute) return
+        learningStore.saveGuestGemma31bEnabled(enabled)
+        _uiState.update {
+            it.copy(
+                isGuestGemma31bEnabled = enabled,
+                selectedModel = if (enabled && it.ramTier == DeviceRamTier.GUEST_ONLY) {
+                    GemmaModelVariant.G3_1B
+                } else {
+                    it.selectedModel
+                },
+                errorMessage = null
+            )
+        }
+        if (enabled) {
+            checkAndLoadModel()
+        } else if (_uiState.value.selectedModel.guestOnly || _uiState.value.ramTier == DeviceRamTier.GUEST_ONLY) {
+            cancelDownload()
+            engineScope.launch {
+                engineMutex.withLock { releaseEngineLocked() }
+                _uiState.update { it.copy(modelStatus = ModelStatus.NotDownloaded, errorMessage = null) }
+            }
+            if (_uiState.value.isGuest && _uiState.value.isGuestConnected) {
+                guestClient?.send(
+                    "WORKER_READY",
+                    JSONObject()
+                        .put("ready", false)
+                        .put("model", "")
+                )
+            }
+        }
+    }
+
     fun checkAndLoadModel() {
-        if (!_uiState.value.canLoadGemma) return
+        val state = _uiState.value
+        if (!state.canLoadGemma) return
+        val variant = state.selectedModel
+        if (variant.guestOnly && (!state.isGuest || !state.isGuestGemma31bEnabled)) {
+            engineScope.launch {
+                engineMutex.withLock { releaseEngineLocked() }
+                _uiState.update { it.copy(modelStatus = ModelStatus.NotDownloaded, errorMessage = null) }
+            }
+            return
+        }
         val context = getApplication<Application>()
-        val variant = _uiState.value.selectedModel
         if (GemmaModelConfig.isModelAvailable(context, variant)) {
             loadEngine(
                 modelPath = GemmaModelConfig.getModelFile(context, variant).absolutePath,
-                backendType = _uiState.value.selectedBackend,
+                backendType = state.selectedBackend,
                 allowCpuFallback = true
             )
         } else {
@@ -1468,10 +1573,12 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun startDownload() {
-        if (!_uiState.value.canLoadGemma) return
+        val state = _uiState.value
+        if (!state.canLoadGemma) return
+        val variant = state.selectedModel
+        if (variant.guestOnly && (!state.isGuest || !state.isGuestGemma31bEnabled)) return
         if (downloadJob?.isActive == true) return
         val context = getApplication<Application>()
-        val variant = _uiState.value.selectedModel
 
         downloadJob = viewModelScope.launch {
             _uiState.update {
@@ -1551,8 +1658,14 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                             selectedBackend = backendType
                         )
                     }
-                    if (_uiState.value.isGuest && _uiState.value.isGuestConnected) {
-                        guestClient?.send("WORKER_READY", JSONObject().put("ready", true))
+                    val s = _uiState.value
+                    if (s.isGuest && s.isGuestConnected && (!s.selectedModel.guestOnly || s.isGuestGemma31bEnabled)) {
+                        guestClient?.send(
+                            "WORKER_READY",
+                            JSONObject()
+                                .put("ready", true)
+                                .put("model", s.selectedModel.id)
+                        )
                     }
                 } else if (allowCpuFallback && backendType == LlmBackendType.GPU) {
                     _uiState.update {
@@ -1569,8 +1682,14 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                                 selectedBackend = LlmBackendType.CPU
                             )
                         }
-                        if (_uiState.value.isGuest && _uiState.value.isGuestConnected) {
-                            guestClient?.send("WORKER_READY", JSONObject().put("ready", true))
+                        val s = _uiState.value
+                        if (s.isGuest && s.isGuestConnected && (!s.selectedModel.guestOnly || s.isGuestGemma31bEnabled)) {
+                            guestClient?.send(
+                                "WORKER_READY",
+                                JSONObject()
+                                    .put("ready", true)
+                                    .put("model", s.selectedModel.id)
+                            )
                         }
                     } else {
                         val err = cpuResult.exceptionOrNull()
@@ -1737,6 +1856,17 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
             hostName = state.myPlayerName,
             guestPlayers = guestPairs
         )
+        aiComputeOwnerByPlayerId.clear()
+        lastGuestWorkerSpeakerByConnId.clear()
+        synchronized(sendingAiNamesLock) { activeSendingAiNames.clear() }
+        val readyWorkerConnIds = connectedGuests.values
+            .filter { it.workerReady }
+            .map { it.connectionId }
+        val assignedOwners = WerewolfRoster.assignAiComputeOwners(
+            players = players,
+            aiWorkerDeviceIds = readyWorkerConnIds
+        )
+        aiComputeOwnerByPlayerId.putAll(assignedOwners)
 
         val aiWolves = players.filter { !it.isHuman && it.role == Role.WEREWOLF }
         fakeSeerWolfId = if (state.config.safeSeerCount > 0 && aiWolves.isNotEmpty() && Random.nextFloat() < 0.25f) {
@@ -2008,6 +2138,62 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
     private fun stopAutoDiscussionLoop() {
         autoDiscussionJob?.cancel()
         autoDiscussionJob = null
+        guestWorkerDiscussionJobs.values.forEach { it.cancel() }
+        guestWorkerDiscussionJobs.clear()
+        clearSendingAiStatus()
+    }
+
+    private fun markAiSending(aiName: String) {
+        val snapshot = synchronized(sendingAiNamesLock) {
+            activeSendingAiNames.add(aiName)
+            activeSendingAiNames.toSet()
+        }
+        _uiState.update {
+            it.copy(
+                isAiThinking = snapshot.isNotEmpty(),
+                sendingAiNames = snapshot,
+                activeSpeakerName = snapshot.firstOrNull(),
+                errorMessage = null
+            )
+        }
+        broadcastAiStatus(snapshot)
+    }
+
+    private fun unmarkAiSending(aiName: String) {
+        val snapshot = synchronized(sendingAiNamesLock) {
+            activeSendingAiNames.remove(aiName)
+            activeSendingAiNames.toSet()
+        }
+        _uiState.update {
+            it.copy(
+                isAiThinking = snapshot.isNotEmpty(),
+                sendingAiNames = snapshot,
+                activeSpeakerName = snapshot.firstOrNull()
+            )
+        }
+        broadcastAiStatus(snapshot)
+    }
+
+    private fun clearSendingAiStatus() {
+        val snapshot = synchronized(sendingAiNamesLock) {
+            activeSendingAiNames.clear()
+            emptySet<String>()
+        }
+        _uiState.update {
+            it.copy(
+                isAiThinking = false,
+                sendingAiNames = snapshot,
+                activeSpeakerName = null
+            )
+        }
+        broadcastAiStatus(snapshot)
+    }
+
+    private fun broadcastAiStatus(sendingNames: Set<String>) {
+        if (connectedGuests.isEmpty()) return
+        val arr = org.json.JSONArray()
+        sendingNames.forEach { arr.put(it) }
+        hostServer?.broadcast("AI_STATUS", JSONObject().put("sendingNames", arr))
     }
 
     private suspend fun interruptibleDelay(totalMs: Long) {
@@ -2029,7 +2215,142 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
 
     private enum class DayCoKind { SEER, PSYCHIC, MADMAN, FAKE_SEER_WOLF }
 
+    private fun ensureGuestWorkerDiscussionLoops() {
+        if (!_uiState.value.isHostMultiplayer) return
+        val readyWorkers = connectedGuests.values.filter { it.workerReady }
+        for (worker in readyWorkers) {
+            val connId = worker.connectionId
+            if (guestWorkerDiscussionJobs[connId]?.isActive == true) continue
+            val assignedIds = aiComputeOwnerByPlayerId.entries
+                .filter { it.value == connId }
+                .map { it.key }
+                .toSet()
+            if (assignedIds.isEmpty()) continue
+
+            guestWorkerDiscussionJobs[connId] = viewModelScope.launch {
+                // Slight initial offset so host & guest don't land on the exact same millisecond
+                delay(Random.nextLong(600L, 1400L))
+                while (isActive) {
+                    val state = _uiState.value
+                    if (state.phase != GamePhase.DAY_DISCUSSION) break
+                    val liveWorker = connectedGuests[connId]
+                    if (liveWorker == null || !liveWorker.workerReady) break
+                    if (!state.isAutoChatEnabled && !pendingHumanReply.get()) {
+                        delay(250L)
+                        continue
+                    }
+                    val ownedAliveAis = state.players.filter { !it.isHuman && it.isAlive && it.id in assignedIds }
+                    if (ownedAliveAis.isEmpty()) {
+                        delay(500L)
+                        continue
+                    }
+
+                    val speaker = WerewolfRoster.pickNextSpeaker(
+                        aliveAis = ownedAliveAis,
+                        lastSpeakerId = lastGuestWorkerSpeakerByConnId[connId],
+                        recentText = lastSpeechText
+                    ) ?: break
+
+                    val pacing = WerewolfRoster.computeNextSpeechPacing(
+                        recentText = lastSpeechText,
+                        nextSpeaker = speaker
+                    )
+                    interruptibleDelay(pacing.delayMs)
+                    if (_uiState.value.phase != GamePhase.DAY_DISCUSSION) break
+                    if (liveWorker.workerBusy) {
+                        delay(300L)
+                        continue
+                    }
+                    executeGuestWorkerAiSpeech(connId, speaker)
+                    lastGuestWorkerSpeakerByConnId[connId] = speaker.id
+                }
+            }
+        }
+    }
+
+    private suspend fun executeGuestWorkerAiSpeech(connId: String, ai: Player) {
+        val state = _uiState.value
+        if (state.phase != GamePhase.DAY_DISCUSSION) return
+        val worker = connectedGuests[connId] ?: return
+        if (!worker.workerReady || worker.workerBusy) return
+        if (!state.players.any { it.id == ai.id && it.isAlive }) return
+
+        val aliasMapper = PromptAliasMapper.create(state.players)
+        val systemPrompt = buildAiSystemPrompt(ai, state, aliasMapper)
+        val userPrompt = buildDiscussionPrompt(
+            ai = ai,
+            state = state,
+            aliasMapper = aliasMapper,
+            isQuickInterjection = false
+        )
+
+        worker.workerBusy = true
+        markAiSending(ai.name)
+        var raw = ""
+        try {
+            val reqId = "req_${computeReqSeq.getAndIncrement()}"
+            val deferred = CompletableDeferred<String?>()
+            pendingComputeRequests[reqId] = deferred
+            hostServer?.sendToClient(
+                connId,
+                "COMPUTE_REQ",
+                JSONObject().apply {
+                    put("reqId", reqId)
+                    put("systemInstruction", systemPrompt)
+                    put("userPrompt", userPrompt)
+                    put("temperature", ai.thinkingProfile.temperature)
+                    put("maxOutputTokens", 120)
+                }
+            )
+            val remoteResult = withTimeoutOrNull(18_000L) { deferred.await() }
+            pendingComputeRequests.remove(reqId)
+            raw = remoteResult.orEmpty()
+        } catch (_: Exception) {
+            raw = ""
+        } finally {
+            worker.workerBusy = false
+            unmarkAiSending(ai.name)
+        }
+
+        if (_uiState.value.phase != GamePhase.DAY_DISCUSSION) return
+        val loopCleaned = RepetitionDetector.detectIntraTurnLoop(raw).cleanText.trim()
+        val philosophyCheck = RepetitionDetector.detectOffTopicPhilosophy(loopCleaned)
+        val displayCleaned = aliasMapper.toDisplayText(philosophyCheck.cleanText).trim()
+        val finalText = if (displayCleaned.isEmpty() || philosophyCheck.isLooping) {
+            buildFallbackVarietySpeech(ai, _uiState.value)
+        } else {
+            val ownRecent = recentAiSpeechesById[ai.id].orEmpty()
+            val villageRecent = _uiState.value.logs
+                .filter { it.type == LogEntryType.SPEECH && it.text.isNotBlank() }
+                .takeLast(4)
+                .map { it.text }
+            if (RepetitionDetector.isCrossTurnRepetition(displayCleaned, ownRecent, villageRecent)) {
+                buildFallbackVarietySpeech(ai, _uiState.value)
+            } else {
+                displayCleaned
+            }
+        }
+
+        if (finalText.isNotEmpty() && _uiState.value.phase == GamePhase.DAY_DISCUSSION) {
+            appendPublicLog(
+                type = LogEntryType.SPEECH,
+                speakerName = ai.name,
+                speakerId = ai.id,
+                text = finalText
+            )
+            trackPublicClaims(ai.id, finalText, _uiState.value.players)
+            updateAiPrivateStance(ai, finalText, _uiState.value)
+            val ownHistory = recentAiSpeechesById.getOrPut(ai.id) { mutableListOf() }
+            ownHistory.add(finalText)
+            while (ownHistory.size > 3) ownHistory.removeAt(0)
+            daySpeechCount++
+            lastSpeakerId = ai.id
+            lastSpeechText = finalText
+        }
+    }
+
     private fun ensureAutoDiscussionLoop() {
+        ensureGuestWorkerDiscussionLoops()
         if (autoDiscussionJob?.isActive == true) return
         autoDiscussionJob = viewModelScope.launch {
             var isFirstTurnOfDay = true
@@ -2045,7 +2366,11 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                     continue
                 }
 
-                val aliveAis = state.players.filter { !it.isHuman && it.isAlive }
+                val allAliveAis = state.players.filter { !it.isHuman && it.isAlive }
+                val aliveAis = allAliveAis.filter { ai ->
+                    val owner = aiComputeOwnerByPlayerId[ai.id] ?: WerewolfRoster.HOST_DEVICE_ID
+                    owner == WerewolfRoster.HOST_DEVICE_ID || connectedGuests[owner]?.workerReady != true
+                }.ifEmpty { allAliveAis }
                 if (aliveAis.isEmpty()) {
                     delay(300)
                     continue
@@ -2258,28 +2583,8 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                 val aliasMapper = PromptAliasMapper.create(state.players)
                 val isMandatoryCo = isMandatorySeerCoTurn || isMandatoryPsychicReportTurn || isMandatoryMadmanCoTurn
 
-                _uiState.update {
-                    it.copy(
-                        isAiThinking = true,
-                        activeSpeakerName = ai.name,
-                        errorMessage = null
-                    )
-                }
-
-                val speechId = logIdGen.getAndIncrement()
-                val placeholder = GameLogEntry(
-                    id = speechId,
-                    type = LogEntryType.SPEECH,
-                    speakerName = ai.name,
-                    speakerId = ai.id,
-                    text = "",
-                    isStreaming = true
-                )
-                connectedGuests.values.forEach { it.visibleLogs.add(placeholder) }
-                _uiState.update { s -> s.copy(logs = s.logs + placeholder) }
-                if (connectedGuests.isNotEmpty()) {
-                    hostServer?.broadcast("LOG_UPSERT", MultiplayerCodec.encodeLogUpsert(placeholder))
-                }
+                // Show only "送信中" until the AI message is completely finalized (no streaming draft text)
+                markAiSending(ai.name)
 
                 var generated = ""
                 var wasInterrupted = false
@@ -2304,24 +2609,9 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                         userPrompt = userPrompt,
                         temperature = ai.thinkingProfile.temperature,
                         maxOutputTokens = 140,
-                        enableLoopGuard = true
-                    ) { partial ->
-                        updatePublicLogEntry(
-                            speechId,
-                            aliasMapper.toDisplayTextStreaming(partial),
-                            isStreaming = true,
-                            broadcastToGuests = false
-                        )
-                        val now = System.currentTimeMillis()
-                        if (connectedGuests.isNotEmpty() && now - lastGuestStreamPushMs >= 250L) {
-                            lastGuestStreamPushMs = now
-                            val streamingEntry = placeholder.copy(
-                                text = aliasMapper.toDisplayTextStreaming(partial),
-                                isStreaming = true
-                            )
-                            hostServer?.broadcast("LOG_UPSERT", MultiplayerCodec.encodeLogUpsert(streamingEntry))
-                        }
-                    }
+                        enableLoopGuard = true,
+                        onPartial = {}
+                    )
                 } catch (_: CancellationException) {
                     wasInterrupted = true
                 } catch (e: Exception) {
@@ -2338,19 +2628,7 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                     if (displayCleaned.isEmpty() && interruptedNow && !isMandatoryCo &&
                         suspicionQuestionText == null && !isLynchOpinionTurn
                     ) {
-                        connectedGuests.values.forEach { g ->
-                            synchronized(g.visibleLogs) { g.visibleLogs.removeAll { it.id == speechId } }
-                        }
-                        if (connectedGuests.isNotEmpty()) {
-                            hostServer?.broadcast("LOG_REMOVE", JSONObject().put("id", speechId))
-                        }
-                        _uiState.update { s ->
-                            s.copy(
-                                logs = s.logs.filterNot { it.id == speechId },
-                                isAiThinking = false,
-                                activeSpeakerName = null
-                            )
-                        }
+                        unmarkAiSending(ai.name)
                     } else {
                         var candidateText = when {
                             displayCleaned.isEmpty() || philosophyCheck.isLooping ->
@@ -2363,7 +2641,7 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                         if (!interruptedNow && !isMandatoryCo && suspicionQuestionText == null && !isLynchOpinionTurn) {
                             val ownRecent = recentAiSpeechesById[ai.id].orEmpty()
                             val villageRecent = _uiState.value.logs
-                                .filter { it.type == LogEntryType.SPEECH && it.id != speechId && it.text.isNotBlank() }
+                                .filter { it.type == LogEntryType.SPEECH && it.text.isNotBlank() }
                                 .takeLast(4)
                                 .map { it.text }
 
@@ -2465,10 +2743,15 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                             }
                         }
 
-                        updatePublicLogEntry(speechId, finalText, isStreaming = false, broadcastToGuests = true)
-                        _uiState.update { s ->
-                            s.copy(isAiThinking = false, activeSpeakerName = null)
+                        if (finalText.isNotEmpty()) {
+                            appendPublicLog(
+                                type = LogEntryType.SPEECH,
+                                speakerName = ai.name,
+                                speakerId = ai.id,
+                                text = finalText
+                            )
                         }
+                        unmarkAiSending(ai.name)
                         trackPublicClaims(ai.id, finalText, _uiState.value.players)
                         updateAiPrivateStance(ai, finalText, _uiState.value)
                         if (!interruptedNow && finalText.isNotEmpty()) {

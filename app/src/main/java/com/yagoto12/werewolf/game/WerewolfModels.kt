@@ -863,6 +863,94 @@ object WerewolfRoster {
             "俺は今日は${candidate.name}を吊りたいかな。$cleaned"
         }
     }
+
+    const val HOST_DEVICE_ID = "host"
+    const val MIN_GUEST_AI_PLAYERS = 2
+    const val MAX_GUEST_AI_PLAYERS = 4
+    const val DEFAULT_AI_DEVICE_SPLIT_BOOST_PROB = 0.35f
+
+    /**
+     * Assigns each AI player to an AI-capable compute device (host or guest worker).
+     * - Each guest AI worker (e.g. Gemma 3 1B on AQUOS sense5G) handles 2 to 4 AI players
+     *   when enough AI players exist, while leaving at least 1 AI player for the host when possible.
+     * - When exactly 2 AI-capable devices exist (host + 1 guest worker), paired AI roles
+     *   (2 AI Werewolves or 2 AI Lovers) have a boosted chance to split 1 per device.
+     */
+    fun assignAiComputeOwners(
+        players: List<Player>,
+        aiWorkerDeviceIds: List<String>,
+        splitPairBoostProb: Float = DEFAULT_AI_DEVICE_SPLIT_BOOST_PROB,
+        random: Random = Random.Default
+    ): Map<String, String> {
+        val ais = players.filter { !it.isHuman }
+        if (ais.isEmpty()) return emptyMap()
+        if (aiWorkerDeviceIds.isEmpty()) {
+            return ais.associate { it.id to HOST_DEVICE_ID }
+        }
+
+        val workers = aiWorkerDeviceIds.distinct()
+        val shuffledAis = ais.shuffled(random).toMutableList()
+        val ownerById = mutableMapOf<String, String>()
+        var cursor = 0
+
+        val remainingBudgetForHost = if (shuffledAis.size >= 2) 1 else 0
+        val availableForWorkers = (shuffledAis.size - remainingBudgetForHost).coerceAtLeast(0)
+        val idealPerWorker = (shuffledAis.size / (workers.size + 1))
+            .coerceIn(MIN_GUEST_AI_PLAYERS, MAX_GUEST_AI_PLAYERS)
+
+        for ((idx, workerId) in workers.withIndex()) {
+            val workersLeft = workers.size - idx
+            val budgetLeft = (availableForWorkers - cursor).coerceAtLeast(0)
+            val takeCount = if (budgetLeft == 0) {
+                0
+            } else {
+                val maxAllowed = (budgetLeft - (workersLeft - 1).coerceAtMost(budgetLeft - 1)).coerceAtMost(MAX_GUEST_AI_PLAYERS)
+                idealPerWorker.coerceAtMost(maxAllowed).coerceAtLeast(1)
+            }
+            repeat(takeCount) {
+                if (cursor < shuffledAis.size) {
+                    ownerById[shuffledAis[cursor].id] = workerId
+                    cursor++
+                }
+            }
+        }
+        while (cursor < shuffledAis.size) {
+            ownerById[shuffledAis[cursor].id] = HOST_DEVICE_ID
+            cursor++
+        }
+
+        // When there are exactly 2 AI-capable devices (Host + 1 Guest worker),
+        // slightly increase the chance that AI werewolf/lover pairs split 1 per device.
+        if (workers.size == 1 && splitPairBoostProb > 0f) {
+            val guestWorkerId = workers.first()
+            val pairGroups = listOf(
+                ais.filter { it.role == Role.WEREWOLF },
+                ais.filter { it.role == Role.LOVER }
+            ).filter { it.size == 2 }
+
+            for (pair in pairGroups) {
+                val a = pair[0]
+                val b = pair[1]
+                val ownerA = ownerById[a.id]
+                val ownerB = ownerById[b.id]
+                if (ownerA != null && ownerA == ownerB && random.nextFloat() < splitPairBoostProb) {
+                    val otherDevice = if (ownerA == HOST_DEVICE_ID) guestWorkerId else HOST_DEVICE_ID
+                    val pairedIds = pairGroups.flatten().map { it.id }.toSet()
+                    val swapCandidate = ais.firstOrNull { candidate ->
+                        candidate.id !in pairedIds && ownerById[candidate.id] == otherDevice
+                    } ?: ais.firstOrNull { candidate ->
+                        candidate.id != a.id && candidate.id != b.id && ownerById[candidate.id] == otherDevice
+                    }
+                    if (swapCandidate != null) {
+                        ownerById[b.id] = otherDevice
+                        ownerById[swapCandidate.id] = ownerA
+                    }
+                }
+            }
+        }
+
+        return ownerById
+    }
 }
 
 /**
