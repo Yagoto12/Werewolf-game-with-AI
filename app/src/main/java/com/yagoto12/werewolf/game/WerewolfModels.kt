@@ -783,6 +783,86 @@ object WerewolfRoster {
             )
         }
     }
+
+    data class SuspicionQuestionMatch(
+        val addressedAiIds: List<String>,
+        val questionText: String
+    )
+
+    private val SUSPICION_QUERY_PATTERNS = listOf(
+        "誰が怪し", "誰怪し", "誰があやし", "だれが怪し", "だれがあやし",
+        "誰が人狼", "誰が狼", "だれが人狼", "だれが狼",
+        "怪しいの誰", "怪しいのは誰", "誰を疑", "だれを疑", "誰疑",
+        "誰を吊", "誰吊", "だれを吊", "誰に入れる", "誰入れ", "だれに入れる",
+        "誰が黒", "誰っぽい"
+    )
+
+    fun detectSuspicionQuestion(text: String, players: List<Player>): SuspicionQuestionMatch? {
+        val compact = text.replace(Regex("\\s+"), "")
+        if (SUSPICION_QUERY_PATTERNS.none { compact.contains(it) }) return null
+        val aliveAis = players.filter { !it.isHuman && it.isAlive }
+        val addressed = aliveAis
+            .mapNotNull { ai ->
+                val idx = text.indexOf(ai.name)
+                if (idx >= 0) idx to ai.id else null
+            }
+            .sortedBy { it.first }
+            .map { it.second }
+            .distinct()
+        return SuspicionQuestionMatch(
+            addressedAiIds = addressed,
+            questionText = text.trim()
+        )
+    }
+
+    fun ensureSuspicionAnswer(
+        rawSpeech: String,
+        speakerId: String,
+        alivePlayers: List<Player>,
+        random: Random = Random.Default
+    ): String {
+        val cleaned = rawSpeech.trim()
+        val others = alivePlayers.filter { it.id != speakerId }
+        if (others.isEmpty()) return cleaned
+        val mentionsSuspect = others.any { cleaned.contains(it.name) }
+        if (mentionsSuspect && cleaned.length >= 8) {
+            return cleaned
+        }
+        val first = others.random(random)
+        val second = others.filter { it.id != first.id }.randomOrNull(random)
+        val reasonPool = listOf(
+            "発言の根拠が少し曖昧でラインが見えにくいから",
+            "他の人の意見に乗るばかりで自分からの考察が少ないから",
+            "会話の流れと投票のタイミングが少し引っかかったから"
+        )
+        val reason = reasonPool.random(random)
+        return if (second != null && random.nextFloat() < 0.35f) {
+            "今は${first.name}と${second.name}が怪しいかな。特に${first.name}は${reason}だよ。"
+        } else {
+            "今は${first.name}が一番怪しいと思う。理由は${reason}かな。"
+        }
+    }
+
+    fun ensureLynchOpinionSpeech(
+        rawSpeech: String,
+        speakerId: String,
+        alivePlayers: List<Player>,
+        random: Random = Random.Default
+    ): String {
+        val cleaned = rawSpeech.trim()
+        val others = alivePlayers.filter { it.id != speakerId }
+        if (others.isEmpty()) return cleaned
+        val mentionsCandidate = others.any { cleaned.contains(it.name) }
+        if (mentionsCandidate && cleaned.length >= 8) {
+            return cleaned
+        }
+        val candidate = others.random(random)
+        return if (cleaned.isEmpty()) {
+            "時間もないし、今日は${candidate.name}を吊るのが一番いいと思う！"
+        } else {
+            "俺は今日は${candidate.name}を吊りたいかな。$cleaned"
+        }
+    }
 }
 
 /**

@@ -32,7 +32,7 @@ jobs:
         with:
           tag_name: v-x.8.0-beta
           name: "x.8.0(Beta) - 恋人・パン屋・12人対応・夜チャット＆並列AI思考"
-          body: "子機チャット遅延を解消（差分配信LOG_UPSERT/NIGHT_MSG/NIGHT_TICK化） / 狂人のCOを2日目に変更＆2日目CO順番をランダム化 (versionCode=15 / 上書き更新対応)"
+          body: "恋人の夜未選択での死亡を廃止 / 残り3秒以内で人狼未選択かつ仲間AI生存時はAIの好み先を自動選択 / 「誰が怪しい？」質問へ必ず1〜2名+簡潔理由で回答 / 3分経過で各AI吊り先意見出し＆3分半で強制投票 / 投票中もAIが並行して票を思考 (versionCode=16 / 上書き更新対応)"
           files: app/build/outputs/apk/debug/app-debug.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -841,4 +841,33 @@ class WerewolfRosterTest {
         val decodedNight = MultiplayerCodec.decodeNightMessage(MultiplayerCodec.encodeNightMessage(nightMsg))
         assertEquals(nightMsg, decodedNight)
     }
+
+    @Test
+    fun suspicionQuestionDetectsAddressedAiAndGuaranteesConcreteSuspectAnswer() {
+        val players = listOf(
+            Player(WerewolfRoster.HOST_PLAYER_ID, "あなた", true, "", Role.VILLAGER, true),
+            Player("ai_1", "アリス", false, "", Role.SEER, true),
+            Player("ai_2", "ボブ", false, "", Role.WEREWOLF, true),
+            Player("ai_3", "チャーリー", false, "", Role.VILLAGER, true)
+        )
+        val match = WerewolfRoster.detectSuspicionQuestion("アリス、誰が怪しい？", players)
+        assertNotNull(match)
+        assertEquals(listOf("ai_1"), match?.addressedAiIds)
+
+        val vagueAnswer = WerewolfRoster.ensureSuspicionAnswer(
+            rawSpeech = "うーん、まだよく分からないな。",
+            speakerId = "ai_1",
+            alivePlayers = players,
+            random = Random(7)
+        )
+        assertTrue(players.filter { it.id != "ai_1" }.any { vagueAnswer.contains(it.name) })
+
+        val lynchOpinion = WerewolfRoster.ensureLynchOpinionSpeech(
+            rawSpeech = "",
+            speakerId = "ai_1",
+            alivePlayers = players,
+            random = Random(3)
+        )
+        assertTrue(players.filter { it.id != "ai_1" }.any { lynchOpinion.contains(it.name) })
+    }
 }

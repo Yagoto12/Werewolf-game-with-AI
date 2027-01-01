@@ -403,7 +403,7 @@ private fun WerewolfGameScreen(
 
                         GamePhase.DAY_VOTE -> {
                             val me = uiState.myPlayer
-                            if (me != null && me.isAlive && !uiState.myHasVoted && !uiState.isAiThinking) {
+                            if (me != null && me.isAlive && !uiState.myHasVoted) {
                                 TargetSelectionPanel(
                                     title = "追放するプレイヤーに投票",
                                     candidates = uiState.alivePlayers.filter { it.id != myPlayerId },
@@ -1153,13 +1153,16 @@ private fun NightSecretChatPanel(
                 }
                 val selectedName = uiState.players.firstOrNull { it.id == uiState.nightSelectedTargetId }?.name
                 Text(
-                    text = if (selectedName != null) {
-                        "✅ 選択中: $selectedName（残り3秒以内の変更で+5秒延長）"
-                    } else {
-                        "⚠️ 残り10秒！時間内に1人選ばないと陣営全滅！（残り3秒以内の選択で+5秒延長）"
+                    text = when {
+                        selectedName != null ->
+                            "✅ 選択中: $selectedName（残り3秒以内の変更で+5秒延長）"
+                        isWolfChannel ->
+                            "⚠️ 残り10秒！選ばないと人狼全滅（仲間AIがいれば3秒時に自動選択・残り3秒以内で+5秒延長）"
+                        else ->
+                            "💘 残り10秒！警戒・誘導先の選択ができます（選ばなくても恋人は脱落しません）"
                     },
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = if (selectedName != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                    color = if (selectedName != null || !isWolfChannel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 FlowRow(
