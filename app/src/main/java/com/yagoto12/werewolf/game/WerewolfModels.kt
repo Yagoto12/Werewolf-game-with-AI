@@ -519,9 +519,13 @@ object WerewolfRoster {
      */
     fun ensureSeerCoSpeech(rawSpeech: String, latestResult: SeerResult?): String {
         val trimmed = rawSpeech.trim()
-        if (latestResult == null) return trimmed
-
         val mentionsSeer = trimmed.contains("占い師") || trimmed.contains("占いCO") || trimmed.contains("占った")
+        if (latestResult == null) {
+            if (mentionsSeer && trimmed.isNotEmpty()) return trimmed
+            val prefix = "【占い師CO】実は私が本物の占い師だよ！"
+            return if (trimmed.isEmpty()) prefix else "$prefix $trimmed"
+        }
+
         val mentionsTarget = trimmed.contains(latestResult.targetName)
         val resultWord = if (latestResult.isWerewolf) "人狼" else "人間"
         val mentionsResult = trimmed.contains(resultWord) ||
@@ -538,6 +542,23 @@ object WerewolfRoster {
         } else {
             "$guaranteedPrefix $trimmed"
         }
+    }
+
+    fun shouldStartFromFirstNight(
+        multiplayerMode: MultiplayerMode,
+        isOnlineMatchSession: Boolean
+    ): Boolean {
+        return multiplayerMode == MultiplayerMode.SOLO ||
+            multiplayerMode == MultiplayerMode.ONLINE_MATCH ||
+            isOnlineMatchSession
+    }
+
+    fun isFirstNightNoKill(
+        day: Int,
+        multiplayerMode: MultiplayerMode,
+        isOnlineMatchSession: Boolean
+    ): Boolean {
+        return day == 1 && shouldStartFromFirstNight(multiplayerMode, isOnlineMatchSession)
     }
 
     /**

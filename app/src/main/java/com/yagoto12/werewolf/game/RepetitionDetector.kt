@@ -209,4 +209,46 @@ object RepetitionDetector {
             reason = "off_topic_philosophy"
         )
     }
+
+    /**
+     * Enforces concise AI chat responses (at most [maxSentences] sentences and [maxChars] chars)
+     * so on-device Gemma models never ramble.
+     */
+    fun clampConciseSpeech(
+        text: String,
+        maxSentences: Int = 2,
+        maxChars: Int = 85
+    ): String {
+        val collapsed = text.replace(Regex("[\\r\\n]+"), " ")
+            .replace(Regex("\\s{2,}"), " ")
+            .trim()
+        if (collapsed.isEmpty()) return ""
+        if (collapsed.length <= maxChars) {
+            val parts = collapsed.split(Regex("(?<=[。！？!?])")).filter { it.isNotBlank() }
+            if (parts.size <= maxSentences) return collapsed
+            return parts.take(maxSentences).joinToString("").trim()
+        }
+
+        val parts = collapsed.split(Regex("(?<=[。！？!?])")).filter { it.isNotBlank() }
+        val sb = StringBuilder()
+        var count = 0
+        for (part in parts) {
+            val trimmedPart = part.trim()
+            if (trimmedPart.isEmpty()) continue
+            if (count == 0 && trimmedPart.length > maxChars) {
+                return trimmedPart.take((maxChars - 1).coerceAtLeast(1)).trimEnd() + "…"
+            }
+            if (sb.length + trimmedPart.length > maxChars || count >= maxSentences) {
+                break
+            }
+            sb.append(trimmedPart)
+            count++
+        }
+        val result = sb.toString().trim()
+        return if (result.isNotEmpty()) {
+            result
+        } else {
+            collapsed.take((maxChars - 1).coerceAtLeast(1)).trimEnd() + "…"
+        }
+    }
 }

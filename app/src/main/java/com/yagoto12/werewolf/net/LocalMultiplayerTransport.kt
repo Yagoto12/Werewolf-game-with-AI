@@ -56,7 +56,8 @@ data class GuestSyncState(
     val nightSelectedTargetId: String? = null,
     val nightCanSelectTarget: Boolean = false,
     val nightVibrateTrigger: Int = 0,
-    val isSpectator: Boolean = false
+    val isSpectator: Boolean = false,
+    val isOnlineMatchSession: Boolean = false
 )
 
 object MultiplayerCodec {
@@ -157,6 +158,7 @@ object MultiplayerCodec {
         return JSONObject().apply {
             put("viewerPlayerId", state.viewerPlayerId)
             put("isSpectator", state.isSpectator || state.viewerPlayerId.startsWith(WerewolfRoster.SPECTATOR_ID_PREFIX))
+            put("isOnlineMatchSession", state.isOnlineMatchSession)
             put("totalPlayers", state.config.safeTotalPlayers)
             put("werewolfCount", state.config.safeWerewolfCount)
             put("seerCount", state.config.safeSeerCount)
@@ -416,7 +418,8 @@ object MultiplayerCodec {
             nightSelectedTargetId = obj.optString("nightSelectedTargetId").takeIf { it.isNotBlank() },
             nightCanSelectTarget = obj.optBoolean("nightCanSelectTarget", false),
             nightVibrateTrigger = obj.optInt("nightVibrateTrigger", 0),
-            isSpectator = obj.optBoolean("isSpectator", viewerPlayerId.startsWith(WerewolfRoster.SPECTATOR_ID_PREFIX))
+            isSpectator = obj.optBoolean("isSpectator", viewerPlayerId.startsWith(WerewolfRoster.SPECTATOR_ID_PREFIX)),
+            isOnlineMatchSession = obj.optBoolean("isOnlineMatchSession", false)
         )
     }
 }

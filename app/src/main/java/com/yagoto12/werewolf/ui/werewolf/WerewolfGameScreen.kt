@@ -312,6 +312,7 @@ private fun WerewolfGameScreen(
                         isGuest = uiState.isGuest,
                         hostMode = uiState.config.hostMode,
                         hostName = uiState.gameHostName,
+                        startsFromFirstNight = uiState.startsFromFirstNight,
                         onBeginDiscussion = onBeginDiscussion
                     )
                 }
@@ -382,15 +383,30 @@ private fun WerewolfGameScreen(
                         GamePhase.DAY_DISCUSSION -> {
                             val meAlive = uiState.myPlayer?.isAlive == true
                             if (meAlive) {
-                                DiscussionInputBar(
-                                    value = inputText,
-                                    onValueChange = { inputText = it },
-                                    onSend = {
-                                        val msg = inputText
-                                        inputText = ""
-                                        onSendMessage(msg)
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    if (!uiState.isSpectator && uiState.myPlayer?.role == Role.SEER && uiState.day == 2) {
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.8f),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text(
+                                                text = "🔮 2日目の朝です！占い結果のCOを検討しましょう。",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                                            )
+                                        }
                                     }
-                                )
+                                    DiscussionInputBar(
+                                        value = inputText,
+                                        onValueChange = { inputText = it },
+                                        onSend = {
+                                            val msg = inputText
+                                            inputText = ""
+                                            onSendMessage(msg)
+                                        }
+                                    )
+                                }
                             } else if (!uiState.isGuest) {
                                 Row(
                                     modifier = Modifier
@@ -618,6 +634,7 @@ private fun RoleRevealView(
     isGuest: Boolean,
     hostMode: GameHostMode,
     hostName: String,
+    startsFromFirstNight: Boolean,
     onBeginDiscussion: () -> Unit
 ) {
     if (isSpectator) {
@@ -804,9 +821,22 @@ private fun RoleRevealView(
                     }
                 }
                 Spacer(modifier = Modifier.height(22.dp))
+                if (startsFromFirstNight) {
+                    Text(
+                        text = "※ 1日目の夜から開始します（初日の人狼襲撃はありません）",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(bottom = 8.dp)
+                    )
+                }
                 if (hostMode == GameHostMode.FIRST_AI) {
                     Text(
-                        text = "ホスト（${hostName}）がまもなく議論を始めます…",
+                        text = if (startsFromFirstNight) {
+                            "ホスト（${hostName}）がまもなく1日目の夜を始めます…"
+                        } else {
+                            "ホスト（${hostName}）がまもなく議論を始めます…"
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.padding(bottom = 10.dp)
@@ -815,7 +845,11 @@ private fun RoleRevealView(
                 if (isGuest) {
                     if (hostMode != GameHostMode.FIRST_AI) {
                         Text(
-                            text = "親機が1日目の議論を開始するのを待っています…",
+                            text = if (startsFromFirstNight) {
+                                "親機が1日目の夜を開始するのを待っています…"
+                            } else {
+                                "親機が1日目の議論を開始するのを待っています…"
+                            },
                             style = MaterialTheme.typography.bodyMedium,
                             textAlign = TextAlign.Center
                         )
@@ -828,10 +862,11 @@ private fun RoleRevealView(
                             .fillMaxWidth()
                             .height(56.dp)
                     ) {
-                        val buttonText = if (hostMode == GameHostMode.FIRST_AI) {
-                            "今すぐ1日目の議論を始める"
-                        } else {
-                            "1日目の自由議論を始める"
+                        val buttonText = when {
+                            startsFromFirstNight && hostMode == GameHostMode.FIRST_AI -> "今すぐ1日目の夜へ進む"
+                            startsFromFirstNight -> "1日目の夜へ進む"
+                            hostMode == GameHostMode.FIRST_AI -> "今すぐ1日目の議論を始める"
+                            else -> "1日目の自由議論を始める"
                         }
                         Text(
                             text = buttonText,
@@ -1329,7 +1364,11 @@ private fun NightSecretChatPanel(
                                 uiState.isNightChatReadOnly ->
                                     "👂 聴狂人として人狼の密談を聴いています（人狼の名前は見えません・発言不可）"
                                 isWolfChannel ->
-                                    "仲間の人狼と襲撃先や作戦を相談しよう！（残り10秒で対象選択が解放されます）"
+                                    if (uiState.isFirstNightNoKill) {
+                                        "1日目の夜は人狼の襲撃はありません。明日の作戦や潜伏・騙り方針を相談しよう！"
+                                    } else {
+                                        "仲間の人狼と襲撃先や作戦を相談しよう！（残り10秒で対象選択が解放されます）"
+                                    }
                                 else ->
                                     "恋人と明日の立ち回りを相談しよう！（残り10秒で対象選択が解放されます）"
                             },

@@ -1037,4 +1037,48 @@ class WerewolfRosterTest {
         )
         assertEquals(allAiPlayers.map { it.role }, unmaskedForSpectator.map { it.role })
     }
+
+    @Test
+    fun firstNightNoKillAppliesToSoloAndOnlineOnly() {
+        assertTrue(WerewolfRoster.shouldStartFromFirstNight(MultiplayerMode.SOLO, isOnlineMatchSession = false))
+        assertTrue(WerewolfRoster.shouldStartFromFirstNight(MultiplayerMode.ONLINE_MATCH, isOnlineMatchSession = false))
+        assertTrue(WerewolfRoster.shouldStartFromFirstNight(MultiplayerMode.HOST, isOnlineMatchSession = true))
+        assertTrue(WerewolfRoster.shouldStartFromFirstNight(MultiplayerMode.GUEST, isOnlineMatchSession = true))
+        assertFalse(WerewolfRoster.shouldStartFromFirstNight(MultiplayerMode.HOST, isOnlineMatchSession = false))
+        assertFalse(WerewolfRoster.shouldStartFromFirstNight(MultiplayerMode.GUEST, isOnlineMatchSession = false))
+
+        assertTrue(WerewolfRoster.isFirstNightNoKill(day = 1, multiplayerMode = MultiplayerMode.SOLO, isOnlineMatchSession = false))
+        assertTrue(WerewolfRoster.isFirstNightNoKill(day = 1, multiplayerMode = MultiplayerMode.HOST, isOnlineMatchSession = true))
+        assertFalse(WerewolfRoster.isFirstNightNoKill(day = 2, multiplayerMode = MultiplayerMode.SOLO, isOnlineMatchSession = false))
+        assertFalse(WerewolfRoster.isFirstNightNoKill(day = 1, multiplayerMode = MultiplayerMode.HOST, isOnlineMatchSession = false))
+
+        val encoded = MultiplayerCodec.encodeGuestState(
+            com.yagoto12.werewolf.net.GuestSyncState(
+                config = GameConfig.preset12CListeningMadman(),
+                phase = GamePhase.NIGHT_ACTION,
+                players = emptyList(),
+                isOnlineMatchSession = true
+            )
+        )
+        val decoded = MultiplayerCodec.decodeGuestState(encoded)
+        assertTrue(decoded.isOnlineMatchSession)
+    }
+
+    @Test
+    fun clampConciseSpeechLimitsLengthAndEnsureSeerCoWorksEvenWithoutResult() {
+        val verbose = "昨日の議論を振り返ると非常に多くの情報がありましたが、まずボブの発言には一貫性が欠けているように感じられました。さらにチャーリーの投票先もやや不自然であり、人狼陣営の意図が見え隠れしています。したがって今日は慎重に全員のラインを精査するべきだと思います。"
+        val clamped = RepetitionDetector.clampConciseSpeech(verbose, maxSentences = 2, maxChars = 85)
+        assertTrue(clamped.length <= 85)
+        assertTrue(clamped.isNotBlank())
+
+        val noResultCo = WerewolfRoster.ensureSeerCoSpeech("ボブがちょっと怪しいと思うんだよね。", latestResult = null)
+        assertTrue(noResultCo.contains("占い師"))
+
+        val withResultCo = WerewolfRoster.ensureSeerCoSpeech(
+            "よろしく！",
+            latestResult = SeerResult(day = 1, targetId = "ai_2", targetName = "ボブ", isWerewolf = false)
+        )
+        assertTrue(withResultCo.contains("占い師CO"))
+        assertTrue(withResultCo.contains("ボブ"))
+    }
 }
