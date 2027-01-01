@@ -359,6 +359,7 @@ data class GameLogEntry(
 object WerewolfRoster {
     const val HOST_PLAYER_ID = "human"
     const val GUEST_PLAYER_ID = "guest"
+    const val SPECTATOR_ID_PREFIX = "spectator_"
     val GUEST_PLAYER_IDS = listOf("guest", "guest_2", "guest_3", "guest_4", "guest_5", "guest_6", "guest_7")
     const val MAX_LOCAL_HUMAN_PLAYERS = 4
     const val MAX_HUMAN_PLAYERS = 8
@@ -671,29 +672,33 @@ object WerewolfRoster {
         hostName: String = "あなた",
         guestName: String = "ゲスト",
         guestPlayers: List<Pair<String, String>> = emptyList(),
-        humanPairingBoostProb: Float = DEFAULT_HUMAN_PAIRING_BOOST_PROB
+        humanPairingBoostProb: Float = DEFAULT_HUMAN_PAIRING_BOOST_PROB,
+        spectatorHost: Boolean = false
     ): List<Player> {
         val resolvedGuests = when {
-            guestPlayers.isNotEmpty() -> guestPlayers.take(MAX_HUMAN_PLAYERS - 1)
+            guestPlayers.isNotEmpty() -> guestPlayers.take(if (spectatorHost) MAX_HUMAN_PLAYERS else MAX_HUMAN_PLAYERS - 1)
             includeGuest -> listOf(GUEST_PLAYER_ID to guestName)
             else -> emptyList()
         }
         val total = config.safeTotalPlayers
-        val humanCount = 1 + resolvedGuests.size
-        val aiCount = (total - humanCount).coerceIn(1, AI_TEMPLATES.size)
+        val humanCount = (if (spectatorHost) 0 else 1) + resolvedGuests.size
+        val aiCount = (total - humanCount).coerceIn(1, AI_TEMPLATES.size + 1)
         val resolvedNames = resolveAiNames(customAiNames)
 
         val usedHumanNames = mutableSetOf<String>()
-        val resolvedHostName = deduplicateHumanName(hostName, usedHumanNames, fallback = "親機")
-        usedHumanNames.add(resolvedHostName)
-
-        val hostPlayer = Player(
-            id = HOST_PLAYER_ID,
-            name = resolvedHostName,
-            isHuman = true,
-            personality = "プレイヤー",
-            avatarColorIndex = 0
-        )
+        val hostPlayer = if (!spectatorHost) {
+            val resolvedHostName = deduplicateHumanName(hostName, usedHumanNames, fallback = "親機")
+            usedHumanNames.add(resolvedHostName)
+            Player(
+                id = HOST_PLAYER_ID,
+                name = resolvedHostName,
+                isHuman = true,
+                personality = "プレイヤー",
+                avatarColorIndex = 0
+            )
+        } else {
+            null
+        }
         val guestAvatarColors = listOf(2, 4, 6, 8, 9, 10, 11)
         val guestList = resolvedGuests.mapIndexed { idx, (guestId, rawGuestName) ->
             val uniqueName = deduplicateHumanName(rawGuestName, usedHumanNames, fallback = "子機${idx + 1}")
@@ -706,10 +711,26 @@ object WerewolfRoster {
                 avatarColorIndex = guestAvatarColors.getOrElse(idx) { 2 }
             )
         }
-        val humans = listOf(hostPlayer) + guestList
+        val humans = listOfNotNull(hostPlayer) + guestList
 
-        val ais = AI_TEMPLATES.take(aiCount).mapIndexed { index, template ->
-            template.copy(name = resolvedNames[index])
+        val ais = (0 until aiCount).map { index ->
+            if (index < AI_TEMPLATES.size) {
+                AI_TEMPLATES[index].copy(name = resolvedNames[index])
+            } else {
+                Player(
+                    id = "ai_${index + 1}",
+                    name = "レオ",
+                    isHuman = false,
+                    personality = "全体を俯瞰して筋道を立てる冷静なプレイヤー。",
+                    avatarColorIndex = 0,
+                    thinkingProfile = AiThinkingProfile(
+                        thinkingStyle = "全体の票数と役職COの整合性から冷静に人外を絞り込む。",
+                        speechHabits = "「整理するとさ」「今の話ちょっと気になるな」",
+                        votingTendency = "矛盾が一番大きい人に投票する。",
+                        temperature = 0.78
+                    )
+                )
+            }
         }
         val basePlayers = humans + ais
         val humanIndexSet = (0 until humans.size).toSet()

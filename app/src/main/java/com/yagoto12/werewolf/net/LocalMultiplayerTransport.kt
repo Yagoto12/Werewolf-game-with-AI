@@ -55,7 +55,8 @@ data class GuestSyncState(
     val nightExtensionUsed: Boolean = false,
     val nightSelectedTargetId: String? = null,
     val nightCanSelectTarget: Boolean = false,
-    val nightVibrateTrigger: Int = 0
+    val nightVibrateTrigger: Int = 0,
+    val isSpectator: Boolean = false
 )
 
 object MultiplayerCodec {
@@ -125,15 +126,17 @@ object MultiplayerCodec {
 
     /**
      * Masks secret roles when sending state to a Guest so the Guest cannot peek at
-     * other players' roles before GAME_OVER. Fellow werewolves see each other, and
-     * fellow lovers see each other.
+     * other players' roles before GAME_OVER. Spectators, fellow werewolves, fellow lovers,
+     * and fellow freemasons see each other.
      */
     fun maskPlayersForGuest(
         players: List<Player>,
         phase: GamePhase,
         viewerId: String = WerewolfRoster.GUEST_PLAYER_ID
     ): List<Player> {
-        if (phase == GamePhase.GAME_OVER) return players
+        if (phase == GamePhase.GAME_OVER || viewerId.startsWith(WerewolfRoster.SPECTATOR_ID_PREFIX)) {
+            return players
+        }
         val guestRole = players.firstOrNull { it.id == viewerId }?.role
         val guestIsWolf = guestRole == Role.WEREWOLF
         val guestIsLover = guestRole == Role.LOVER
@@ -153,6 +156,7 @@ object MultiplayerCodec {
         val maskedPlayers = maskPlayersForGuest(state.players, state.phase, state.viewerPlayerId)
         return JSONObject().apply {
             put("viewerPlayerId", state.viewerPlayerId)
+            put("isSpectator", state.isSpectator || state.viewerPlayerId.startsWith(WerewolfRoster.SPECTATOR_ID_PREFIX))
             put("totalPlayers", state.config.safeTotalPlayers)
             put("werewolfCount", state.config.safeWerewolfCount)
             put("seerCount", state.config.safeSeerCount)
@@ -411,7 +415,8 @@ object MultiplayerCodec {
             nightExtensionUsed = obj.optBoolean("nightExtensionUsed", false),
             nightSelectedTargetId = obj.optString("nightSelectedTargetId").takeIf { it.isNotBlank() },
             nightCanSelectTarget = obj.optBoolean("nightCanSelectTarget", false),
-            nightVibrateTrigger = obj.optInt("nightVibrateTrigger", 0)
+            nightVibrateTrigger = obj.optInt("nightVibrateTrigger", 0),
+            isSpectator = obj.optBoolean("isSpectator", viewerPlayerId.startsWith(WerewolfRoster.SPECTATOR_ID_PREFIX))
         )
     }
 }

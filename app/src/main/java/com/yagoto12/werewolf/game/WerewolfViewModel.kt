@@ -68,6 +68,7 @@ data class WerewolfUiState(
     val selectedBackend: LlmBackendType = LlmBackendType.GPU,
     val multiplayerMode: MultiplayerMode = MultiplayerMode.SOLO,
     val connectionTransportMode: ConnectionTransportMode = ConnectionTransportMode.WIFI_LAN,
+    val isSpectatorMode: Boolean = false,
     val isHostWaiting: Boolean = false,
     val isGuestConnected: Boolean = false,
     val isOnlineMatchmaking: Boolean = false,
@@ -195,8 +196,22 @@ data class WerewolfUiState(
             return players.filter { it.role == Role.FREEMASON && it.id != me.id }
         }
 
+    val isSpectator: Boolean
+        get() = isSpectatorMode ||
+            myPlayerId.startsWith(WerewolfRoster.SPECTATOR_ID_PREFIX) ||
+            (phase != GamePhase.START && phase != GamePhase.ONLINE_OBSERVER && myPlayer == null)
+
     val isNightChatReadOnly: Boolean
-        get() = myPlayer?.role == Role.LISTENING_MADMAN && nightChatChannel == NightChatChannel.WEREWOLF
+        get() = isSpectator || (myPlayer?.role == Role.LISTENING_MADMAN && nightChatChannel == NightChatChannel.WEREWOLF)
+
+    val allSeerResults: List<SeerResult>
+        get() = seerResultsByPlayer.values.flatten().sortedBy { it.day }
+
+    val allPsychicResults: List<PsychicResult>
+        get() = psychicResultsByPlayer.values.flatten().sortedBy { it.day }
+
+    val allGuardResults: List<GuardResult>
+        get() = guardResultsByPlayer.values.flatten().sortedBy { it.day }
 
     val effectiveLearning: AiLearningSnapshot
         get() = mergedMatchLearning ?: learning
@@ -214,8 +229,10 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
         var workerReady: Boolean = false,
         var workerBusy: Boolean = false,
         var workerModelId: String = "",
+        val isSpectator: Boolean = false,
         val visibleLogs: MutableList<GameLogEntry> = java.util.Collections.synchronizedList(mutableListOf())
     )
+    private val spectatorSeq = AtomicInteger(1)
 
     private val executor = Executors.newSingleThreadExecutor()
     private val engineScope = CoroutineScope(SupervisorJob() + executor.asCoroutineDispatcher())
@@ -492,6 +509,10 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
 
     fun updateHostMode(mode: GameHostMode) {
         _uiState.update { it.copy(config = it.config.copy(hostMode = mode)) }
+    }
+
+    fun setSpectatorMode(enabled: Boolean) {
+        _uiState.update { it.copy(isSpectatorMode = enabled, errorMessage = null) }
     }
 
     fun updateMyPlayerName(newName: String) {
@@ -838,6 +859,7 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                 val hello = JSONObject().apply {
                     put("guestName", _uiState.value.myPlayerName)
                     put("learning", AiLearningLogic.toJsonString(_uiState.value.learning))
+                    put("spectator", _uiState.value.isSpectatorMode)
                 }
                 guestClient?.send("HELLO", hello)
             },
@@ -935,6 +957,7 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                 val hello = JSONObject().apply {
                     put("guestName", _uiState.value.myPlayerName)
                     put("learning", AiLearningLogic.toJsonString(_uiState.value.learning))
+                    put("spectator", _uiState.value.isSpectatorMode)
                 }
                 guestClient?.send("HELLO", hello)
             },
@@ -958,7 +981,7 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
 
     fun startOnlineMatchmaking() {
         val state = _uiState.value
-        val canBeHost = state.canHostOrSolo && state.modelStatus is ModelStatus.Ready
+        val canBeHost = !state.isSpectatorMode && state.canHostOrSolo && state.modelStatus is ModelStatus.Ready
         disconnectMultiplayer()
 
         _uiState.update {
@@ -1056,7 +1079,9 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                         "HELLO",
                         JSONObject().apply {
                             put("name", s.myPlayerName)
+                            put("guestName", s.myPlayerName)
                             put("learning", AiLearningLogic.toJsonString(s.learning))
+                            put("spectator", s.isSpectatorMode)
                         }
                     )
                 }
@@ -1154,20 +1179,25 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
     private fun handleHostIncoming(clientId: String, type: String, payload: JSONObject) {
         when (type) {
             "HELLO" -> {
-                val usedIds = connectedGuests.values.map { it.playerId }.toSet()
-                val assignedId = WerewolfRoster.GUEST_PLAYER_IDS.firstOrNull { it !in usedIds } ?: run {
-                    hostServer?.sendToClient(clientId, "FULL", JSONObject().put("reason", "満員です（最大4人まで）"))
-                    return
+                val isGuestSpectator = payload.optBoolean("spectator", false)
+                val usedPlayerIds = connectedGuests.values.filter { !it.isSpectator }.map { it.playerId }.toSet()
+                val assignedId = if (isGuestSpectator) {
+                    "${WerewolfRoster.SPECTATOR_ID_PREFIX}${spectatorSeq.getAndIncrement()}"
+                } else {
+                    WerewolfRoster.GUEST_PLAYER_IDS.firstOrNull { it !in usedPlayerIds } ?: run {
+                        hostServer?.sendToClient(clientId, "FULL", JSONObject().put("reason", "満員です（最大人数に達しました）"))
+                        return
+                    }
                 }
                 val existingNames = buildSet {
                     add(_uiState.value.myPlayerName)
                     connectedGuests.values.forEach { add(it.name) }
                 }
-                val rawGuestName = payload.optString("guestName").trim().take(12).ifEmpty { "ゲスト" }
+                val rawGuestName = payload.optString("guestName").ifBlank { payload.optString("name") }.trim().take(12).ifEmpty { "ゲスト" }
                 val uniqueGuestName = WerewolfRoster.deduplicateHumanName(
                     rawGuestName,
                     existingNames,
-                    fallback = "子機${usedIds.size + 1}"
+                    fallback = if (isGuestSpectator) "観戦者" else "子機${usedPlayerIds.size + 1}"
                 )
                 val guestLearning = AiLearningLogic.fromJsonString(payload.optString("learning"))
 
@@ -1175,7 +1205,8 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                     connectionId = clientId,
                     playerId = assignedId,
                     name = uniqueGuestName,
-                    learning = guestLearning
+                    learning = guestLearning,
+                    isSpectator = isGuestSpectator
                 )
                 connectedGuests[clientId] = guest
 
@@ -1576,36 +1607,45 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
         val snapshotGuests = connectedGuests.values.toList()
         for (guest in snapshotGuests) {
             val guestPlayer = s.players.firstOrNull { it.id == guest.playerId }
-            val guestChannel = if (guest.nightSubPhase == NightSubPhase.NIGHT_CHAT && guestPlayer?.isAlive == true) {
-                when (guestPlayer.role) {
-                    Role.WEREWOLF, Role.LISTENING_MADMAN -> NightChatChannel.WEREWOLF
-                    Role.LOVER -> NightChatChannel.LOVER
-                    else -> null
-                }
-            } else {
-                null
+            val guestChannel = when {
+                guest.isSpectator && s.phase == GamePhase.NIGHT_ACTION && guest.nightSubPhase == NightSubPhase.NIGHT_CHAT ->
+                    NightChatChannel.WEREWOLF
+                guest.nightSubPhase == NightSubPhase.NIGHT_CHAT && guestPlayer?.isAlive == true ->
+                    when (guestPlayer.role) {
+                        Role.WEREWOLF, Role.LISTENING_MADMAN -> NightChatChannel.WEREWOLF
+                        Role.LOVER -> NightChatChannel.LOVER
+                        else -> null
+                    }
+                else -> null
             }
             val isListeningOnly = guestPlayer?.role == Role.LISTENING_MADMAN
-            val guestNightMsgs = when (guestChannel) {
-                NightChatChannel.WEREWOLF -> synchronized(nightWolfMessages) {
+            val guestNightMsgs = when {
+                guest.isSpectator && guestChannel != null -> {
+                    val wolves = synchronized(nightWolfMessages) { nightWolfMessages.toList() }
+                    val lovers = synchronized(nightLoverMessages) { nightLoverMessages.toList() }
+                    (wolves + lovers).sortedBy { it.id }
+                }
+                guestChannel == NightChatChannel.WEREWOLF -> synchronized(nightWolfMessages) {
                     if (isListeningOnly) {
                         nightWolfMessages.map { it.copy(speakerId = "wolf_hidden", speakerName = "人狼") }
                     } else {
                         nightWolfMessages.toList()
                     }
                 }
-                NightChatChannel.LOVER -> synchronized(nightLoverMessages) { nightLoverMessages.toList() }
-                null -> emptyList()
+                guestChannel == NightChatChannel.LOVER -> synchronized(nightLoverMessages) { nightLoverMessages.toList() }
+                else -> emptyList()
             }
-            val guestExtUsed = when (guestChannel) {
-                NightChatChannel.WEREWOLF -> if (isListeningOnly) true else nightWolfExtensionUsed.get()
-                NightChatChannel.LOVER -> nightLoverExtensionUsed.get()
-                null -> false
+            val guestExtUsed = when {
+                guest.isSpectator -> true
+                guestChannel == NightChatChannel.WEREWOLF -> if (isListeningOnly) true else nightWolfExtensionUsed.get()
+                guestChannel == NightChatChannel.LOVER -> nightLoverExtensionUsed.get()
+                else -> false
             }
-            val guestSelectedTarget = when (guestChannel) {
-                NightChatChannel.WEREWOLF -> if (isListeningOnly) null else nightWolfSelectedTargetId
-                NightChatChannel.LOVER -> nightLoverSelectedTargetId
-                null -> null
+            val guestSelectedTarget = when {
+                guest.isSpectator -> null
+                guestChannel == NightChatChannel.WEREWOLF -> if (isListeningOnly) null else nightWolfSelectedTargetId
+                guestChannel == NightChatChannel.LOVER -> nightLoverSelectedTargetId
+                else -> null
             }
             val guestSync = GuestSyncState(
                 viewerPlayerId = guest.playerId,
@@ -1615,9 +1655,9 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                 day = s.day,
                 players = s.players,
                 logs = synchronized(guest.visibleLogs) { guest.visibleLogs.toList() },
-                guestSeerResults = s.seerResultsByPlayer[guest.playerId].orEmpty(),
-                guestPsychicResults = s.psychicResultsByPlayer[guest.playerId].orEmpty(),
-                guestGuardResults = s.guardResultsByPlayer[guest.playerId].orEmpty(),
+                guestSeerResults = if (guest.isSpectator) s.allSeerResults else s.seerResultsByPlayer[guest.playerId].orEmpty(),
+                guestPsychicResults = if (guest.isSpectator) s.allPsychicResults else s.psychicResultsByPlayer[guest.playerId].orEmpty(),
+                guestGuardResults = if (guest.isSpectator) s.allGuardResults else s.guardResultsByPlayer[guest.playerId].orEmpty(),
                 isAiThinking = s.isAiThinking,
                 activeSpeakerName = s.activeSpeakerName,
                 guestHasVoted = guest.hasVoted,
@@ -1632,8 +1672,9 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                 nightTimerSeconds = if (guestChannel != null) nightTimerSec.get() else 0,
                 nightExtensionUsed = guestExtUsed,
                 nightSelectedTargetId = guestSelectedTarget,
-                nightCanSelectTarget = guestChannel != null && !isListeningOnly && nightCanSelect.get(),
-                nightVibrateTrigger = if (guestChannel != null && !isListeningOnly) nightVibrateSeq.get() else 0
+                nightCanSelectTarget = !guest.isSpectator && guestChannel != null && !isListeningOnly && nightCanSelect.get(),
+                nightVibrateTrigger = if (!guest.isSpectator && guestChannel != null && !isListeningOnly) nightVibrateSeq.get() else 0,
+                isSpectator = guest.isSpectator
             )
             hostServer?.sendToClient(guest.connectionId, "STATE", MultiplayerCodec.encodeGuestState(guestSync))
         }
@@ -2079,12 +2120,13 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
         lynchOpinionStartedThisDay.set(false)
         hostHasVoted = false
 
-        val guestPairs = connectedGuests.values.map { it.playerId to it.name }
+        val guestPairs = connectedGuests.values.filter { !it.isSpectator }.map { it.playerId to it.name }
         val players = WerewolfRoster.createPlayers(
             config = state.config,
             customAiNames = state.customCpuNames,
             hostName = state.myPlayerName,
-            guestPlayers = guestPairs
+            guestPlayers = guestPairs,
+            spectatorHost = state.isSpectatorMode
         )
         aiComputeOwnerByPlayerId.clear()
         lastGuestWorkerSpeakerByConnId.clear()
@@ -3399,7 +3441,11 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
         val livingHumanWolves = state.players.filter { it.isHuman && it.isAlive && it.role == Role.WEREWOLF }
         val livingHumanListeners = state.players.filter { it.isHuman && it.isAlive && it.role == Role.LISTENING_MADMAN }
         val livingHumanLovers = state.players.filter { it.isHuman && it.isAlive && it.role == Role.LOVER }
-        if (livingHumanWolves.isNotEmpty() || livingHumanListeners.isNotEmpty() || livingHumanLovers.isNotEmpty()) {
+        val hasAnySpectator = state.isSpectatorMode || connectedGuests.values.any { it.isSpectator }
+        val hasLivingWolfOrLover = state.players.any { it.isAlive && (it.role == Role.WEREWOLF || it.role == Role.LOVER) }
+        if (livingHumanWolves.isNotEmpty() || livingHumanListeners.isNotEmpty() || livingHumanLovers.isNotEmpty() ||
+            (hasAnySpectator && hasLivingWolfOrLover)
+        ) {
             startNightChatPhaseLocked()
         } else {
             performNightAttackLocked(currentEngine, humanTargetId = null)
@@ -3409,9 +3455,14 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
     private fun startNightChatPhaseLocked() {
         stopNightChatJobs()
         val state = _uiState.value
+        val hasHumanInNightChat = state.players.any {
+            it.isHuman && it.isAlive &&
+                (it.role == Role.WEREWOLF || it.role == Role.LISTENING_MADMAN || it.role == Role.LOVER)
+        }
+        val initialSeconds = if (hasHumanInNightChat) 60 else 18
         nightWolfMessages.clear()
         nightLoverMessages.clear()
-        nightTimerSec.set(60)
+        nightTimerSec.set(initialSeconds)
         nightWolfExtensionUsed.set(false)
         nightLoverExtensionUsed.set(false)
         nightCanSelect.set(false)
@@ -3422,21 +3473,21 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
         aiPreferredWolfTargetId = null
 
         val hostPlayer = state.players.firstOrNull { it.id == WerewolfRoster.HOST_PLAYER_ID }
-        val hostChannel = if (hostPlayer?.isAlive == true) {
-            when (hostPlayer.role) {
+        val hostChannel = when {
+            state.isSpectatorMode -> NightChatChannel.WEREWOLF
+            hostPlayer?.isAlive == true -> when (hostPlayer.role) {
                 Role.WEREWOLF, Role.LISTENING_MADMAN -> NightChatChannel.WEREWOLF
                 Role.LOVER -> NightChatChannel.LOVER
                 else -> null
             }
-        } else {
-            null
+            else -> null
         }
         val hostNightSubPhase = if (hostChannel != null) NightSubPhase.NIGHT_CHAT else NightSubPhase.WAITING_PARTNER
 
         connectedGuests.values.forEach { g ->
             val gp = state.players.firstOrNull { it.id == g.playerId }
-            val hasChannel = gp?.isAlive == true &&
-                (gp.role == Role.WEREWOLF || gp.role == Role.LISTENING_MADMAN || gp.role == Role.LOVER)
+            val hasChannel = g.isSpectator || (gp?.isAlive == true &&
+                (gp.role == Role.WEREWOLF || gp.role == Role.LISTENING_MADMAN || gp.role == Role.LOVER))
             g.nightSubPhase = if (hasChannel) NightSubPhase.NIGHT_CHAT else NightSubPhase.WAITING_PARTNER
         }
 
@@ -3446,7 +3497,7 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                 nightSubPhase = hostNightSubPhase,
                 nightChatChannel = hostChannel,
                 nightChatMessages = emptyList(),
-                nightTimerSeconds = 60,
+                nightTimerSeconds = initialSeconds,
                 nightExtensionUsed = false,
                 nightSelectedTargetId = null,
                 nightCanSelectTarget = false,
@@ -3455,6 +3506,16 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
             )
         }
         pushStateToGuest(force = true)
+
+        val hasAnySpectator = state.isSpectatorMode || connectedGuests.values.any { it.isSpectator }
+        if (hasAnySpectator) {
+            if (state.players.any { it.isAlive && !it.isHuman && it.role == Role.WEREWOLF }) {
+                triggerNightAiRepliesOnceEach(NightChatChannel.WEREWOLF)
+            }
+            if (state.players.any { it.isAlive && !it.isHuman && it.role == Role.LOVER }) {
+                triggerNightAiRepliesOnceEach(NightChatChannel.LOVER)
+            }
+        }
 
         val livingWolves = state.players.filter { it.isAlive && it.role == Role.WEREWOLF }
         val aiWolves = livingWolves.filter { !it.isHuman }
@@ -3665,6 +3726,10 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                 msg.copy(speakerId = "wolf_hidden", speakerName = "人狼")
             )
             connectedGuests.values.forEach { guest ->
+                if (guest.isSpectator) {
+                    hostServer?.sendToClient(guest.connectionId, "NIGHT_MSG", encoded)
+                    return@forEach
+                }
                 val gp = state.players.firstOrNull { it.id == guest.playerId }
                 val guestChannel = if (guest.nightSubPhase == NightSubPhase.NIGHT_CHAT && gp?.isAlive == true) {
                     when (gp.role) {
@@ -3693,26 +3758,33 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
         val hostPlayer = s.players.firstOrNull { it.id == WerewolfRoster.HOST_PLAYER_ID }
         val hostIsListeningOnly = hostPlayer?.role == Role.LISTENING_MADMAN
         val hostChannel = s.nightChatChannel
-        val hostMessages = when (hostChannel) {
-            NightChatChannel.WEREWOLF -> synchronized(nightWolfMessages) {
+        val hostMessages = when {
+            s.isSpectatorMode && hostChannel != null -> {
+                val wolves = synchronized(nightWolfMessages) { nightWolfMessages.toList() }
+                val lovers = synchronized(nightLoverMessages) { nightLoverMessages.toList() }
+                (wolves + lovers).sortedBy { it.id }
+            }
+            hostChannel == NightChatChannel.WEREWOLF -> synchronized(nightWolfMessages) {
                 if (hostIsListeningOnly) {
                     nightWolfMessages.map { it.copy(speakerId = "wolf_hidden", speakerName = "人狼") }
                 } else {
                     nightWolfMessages.toList()
                 }
             }
-            NightChatChannel.LOVER -> synchronized(nightLoverMessages) { nightLoverMessages.toList() }
-            null -> emptyList()
+            hostChannel == NightChatChannel.LOVER -> synchronized(nightLoverMessages) { nightLoverMessages.toList() }
+            else -> emptyList()
         }
-        val hostExtUsed = when (hostChannel) {
-            NightChatChannel.WEREWOLF -> if (hostIsListeningOnly) true else nightWolfExtensionUsed.get()
-            NightChatChannel.LOVER -> nightLoverExtensionUsed.get()
-            null -> false
+        val hostExtUsed = when {
+            s.isSpectatorMode -> true
+            hostChannel == NightChatChannel.WEREWOLF -> if (hostIsListeningOnly) true else nightWolfExtensionUsed.get()
+            hostChannel == NightChatChannel.LOVER -> nightLoverExtensionUsed.get()
+            else -> false
         }
-        val hostSelected = when (hostChannel) {
-            NightChatChannel.WEREWOLF -> if (hostIsListeningOnly) null else nightWolfSelectedTargetId
-            NightChatChannel.LOVER -> nightLoverSelectedTargetId
-            null -> null
+        val hostSelected = when {
+            s.isSpectatorMode -> null
+            hostChannel == NightChatChannel.WEREWOLF -> if (hostIsListeningOnly) null else nightWolfSelectedTargetId
+            hostChannel == NightChatChannel.LOVER -> nightLoverSelectedTargetId
+            else -> null
         }
         _uiState.update {
             it.copy(
@@ -3720,8 +3792,8 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                 nightTimerSeconds = nightTimerSec.get(),
                 nightExtensionUsed = hostExtUsed,
                 nightSelectedTargetId = hostSelected,
-                nightCanSelectTarget = hostChannel != null && !hostIsListeningOnly && nightCanSelect.get(),
-                nightVibrateTrigger = if (hostChannel != null) nightVibrateSeq.get() else it.nightVibrateTrigger
+                nightCanSelectTarget = !s.isSpectatorMode && hostChannel != null && !hostIsListeningOnly && nightCanSelect.get(),
+                nightVibrateTrigger = if (!s.isSpectatorMode && hostChannel != null) nightVibrateSeq.get() else it.nightVibrateTrigger
             )
         }
         if (s.isHostMultiplayer && connectedGuests.isNotEmpty()) {
@@ -3730,14 +3802,16 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
             val vibrateVal = nightVibrateSeq.get()
             connectedGuests.values.forEach { guest ->
                 val gp = s.players.firstOrNull { it.id == guest.playerId }
-                val guestChannel = if (guest.nightSubPhase == NightSubPhase.NIGHT_CHAT && gp?.isAlive == true) {
-                    when (gp.role) {
-                        Role.WEREWOLF -> NightChatChannel.WEREWOLF
-                        Role.LOVER -> NightChatChannel.LOVER
-                        else -> null
-                    }
-                } else {
-                    null
+                val guestChannel = when {
+                    guest.isSpectator && s.phase == GamePhase.NIGHT_ACTION && guest.nightSubPhase == NightSubPhase.NIGHT_CHAT ->
+                        NightChatChannel.WEREWOLF
+                    guest.nightSubPhase == NightSubPhase.NIGHT_CHAT && gp?.isAlive == true ->
+                        when (gp.role) {
+                            Role.WEREWOLF, Role.LISTENING_MADMAN -> NightChatChannel.WEREWOLF
+                            Role.LOVER -> NightChatChannel.LOVER
+                            else -> null
+                        }
+                    else -> null
                 }
                 if (guestChannel != null) {
                     val extUsed = if (guestChannel == NightChatChannel.WEREWOLF) {

@@ -1013,4 +1013,28 @@ class WerewolfRosterTest {
         assertEquals("c8", eightEval.host?.clientId)
         assertTrue(eightEval.shouldStartNow)
     }
+
+    @Test
+    fun spectatorModeCreatesAllAiRosterAndUnmasksAllRolesForSpectatorGuest() {
+        val config12 = GameConfig.preset12CListeningMadman()
+        val allAiPlayers = WerewolfRoster.createPlayers(
+            config = config12,
+            spectatorHost = true,
+            random = Random(77)
+        )
+        assertEquals(12, allAiPlayers.size)
+        assertEquals(0, allAiPlayers.count { it.isHuman })
+        assertEquals(12, allAiPlayers.count { !it.isHuman })
+        assertEquals(1, allAiPlayers.count { it.role == Role.FOX })
+        assertEquals(1, allAiPlayers.count { it.role == Role.LISTENING_MADMAN })
+        assertEquals(2, allAiPlayers.count { it.role == Role.FREEMASON })
+
+        // Spectator viewer sees all roles unmasked even during DAY_DISCUSSION
+        val unmaskedForSpectator = MultiplayerCodec.maskPlayersForGuest(
+            players = allAiPlayers,
+            phase = GamePhase.DAY_DISCUSSION,
+            viewerId = "${WerewolfRoster.SPECTATOR_ID_PREFIX}1"
+        )
+        assertEquals(allAiPlayers.map { it.role }, unmaskedForSpectator.map { it.role })
+    }
 }

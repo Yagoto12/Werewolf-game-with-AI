@@ -119,6 +119,7 @@ fun WerewolfStartScreen(
     onStartGuestMode: () -> Unit,
     onStartOnlineMatchmaking: () -> Unit,
     onCancelOnlineMatchmaking: () -> Unit,
+    onToggleSpectatorMode: (Boolean) -> Unit,
     onSelectTransportMode: (ConnectionTransportMode) -> Unit,
     onConnectNearbyPeer: (NearbyPeer) -> Unit,
     onRefreshNearbyPeers: () -> Unit,
@@ -295,6 +296,7 @@ fun WerewolfStartScreen(
                 onStartGuestMode = onStartGuestMode,
                 onStartOnlineMatchmaking = onStartOnlineMatchmaking,
                 onCancelOnlineMatchmaking = onCancelOnlineMatchmaking,
+                onToggleSpectatorMode = onToggleSpectatorMode,
                 onSelectTransportMode = onSelectTransportMode,
                 onConnectNearbyPeer = onConnectNearbyPeer,
                 onRefreshNearbyPeers = onRefreshNearbyPeers,
@@ -547,6 +549,8 @@ fun WerewolfStartScreen(
                     val ctaText = when {
                         !isModelReady -> "AIモデルの準備が必要です"
                         uiState.isHostMultiplayer && !uiState.isGuestConnected -> "子機の参加を待っています"
+                        uiState.isSpectatorMode && uiState.isHostMultiplayer -> "👁️ マルチを観戦開始する"
+                        uiState.isSpectatorMode -> "👁️ ${config.safeTotalPlayers}人AI対戦を観戦する"
                         uiState.isHostMultiplayer -> "${uiState.connectedHumanCount}人＋AIで人狼を始める"
                         else -> "${config.safeTotalPlayers}人で人狼を始める"
                     }
@@ -572,6 +576,7 @@ private fun ModeAndNfcCard(
     onStartGuestMode: () -> Unit,
     onStartOnlineMatchmaking: () -> Unit,
     onCancelOnlineMatchmaking: () -> Unit,
+    onToggleSpectatorMode: (Boolean) -> Unit,
     onSelectTransportMode: (ConnectionTransportMode) -> Unit,
     onConnectNearbyPeer: (NearbyPeer) -> Unit,
     onRefreshNearbyPeers: () -> Unit,
@@ -685,6 +690,42 @@ private fun ModeAndNfcCard(
                     label = { Text("子機") },
                     modifier = Modifier.weight(1f)
                 )
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = if (uiState.isSpectatorMode) {
+                    MaterialTheme.colorScheme.secondaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHigh
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(
+                            text = "👁️ 観戦モード（全役職＆各陣営の秘密チャット表示）",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                        )
+                        Text(
+                            text = "AI同士の対戦やマルチ/野良マッチを観戦できます（人狼・恋人の夜チャットも両方閲覧可）",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = uiState.isSpectatorMode,
+                        onCheckedChange = onToggleSpectatorMode
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(8.dp))

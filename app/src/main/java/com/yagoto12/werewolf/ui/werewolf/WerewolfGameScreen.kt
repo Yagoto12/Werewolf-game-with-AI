@@ -106,6 +106,7 @@ fun WerewolfApp(
                 onStartGuestMode = { viewModel.startGuestMode() },
                 onStartOnlineMatchmaking = { viewModel.startOnlineMatchmaking() },
                 onCancelOnlineMatchmaking = { viewModel.cancelOnlineMatchmaking() },
+                onToggleSpectatorMode = { viewModel.setSpectatorMode(it) },
                 onSelectTransportMode = { viewModel.selectConnectionTransportMode(it) },
                 onConnectNearbyPeer = { viewModel.connectToNearbyPeer(it) },
                 onRefreshNearbyPeers = { viewModel.refreshNearbyPeers() },
@@ -254,7 +255,14 @@ private fun WerewolfGameScreen(
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                         )
                         val myRole = uiState.myPlayer?.role
-                        if (myRole != null && uiState.phase != GamePhase.ROLE_REVEAL) {
+                        if (uiState.isSpectator) {
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "👁️ 観戦中",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.secondary
+                            )
+                        } else if (myRole != null && uiState.phase != GamePhase.ROLE_REVEAL) {
                             Spacer(modifier = Modifier.width(8.dp))
                             val roleSuffix = if (uiState.isGuest) "(子機)" else if (uiState.isHostMultiplayer) "(親機)" else ""
                             Text(
@@ -295,6 +303,8 @@ private fun WerewolfGameScreen(
             when (uiState.phase) {
                 GamePhase.ROLE_REVEAL -> {
                     RoleRevealView(
+                        isSpectator = uiState.isSpectator,
+                        allPlayers = uiState.players,
                         myPlayer = uiState.myPlayer,
                         fellowWerewolves = uiState.fellowWerewolves,
                         fellowLovers = uiState.fellowLovers,
@@ -318,7 +328,8 @@ private fun WerewolfGameScreen(
                     PlayerStatusStrip(
                         players = uiState.players,
                         myPlayerId = myPlayerId,
-                        hostPlayerId = uiState.gameHostPlayerId
+                        hostPlayerId = uiState.gameHostPlayerId,
+                        revealAllRoles = uiState.isSpectator || uiState.phase == GamePhase.GAME_OVER
                     )
                     SecretInfoBanner(uiState = uiState)
                     HorizontalDivider()
@@ -419,6 +430,13 @@ private fun WerewolfGameScreen(
                                     accentType = SelectionAccent.PRIMARY,
                                     onSelect = onSubmitVote
                                 )
+                            } else if (uiState.isSpectator) {
+                                Text(
+                                    text = "👁️ 観戦中：投票を集計しています…",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(14.dp)
+                                )
                             } else if (uiState.myHasVoted) {
                                 Text(
                                     text = "投票済み！他のプレイヤーの投票を待っています…",
@@ -505,9 +523,9 @@ private fun WerewolfGameScreen(
 private fun SecretInfoBanner(uiState: WerewolfUiState) {
     val fellows = uiState.fellowWerewolves
     val lovers = uiState.fellowLovers
-    val seerResults = uiState.mySeerResults
-    val psychicResults = uiState.myPsychicResults
-    val guardResults = uiState.myGuardResults
+    val seerResults = if (uiState.isSpectator) uiState.allSeerResults else uiState.mySeerResults
+    val psychicResults = if (uiState.isSpectator) uiState.allPsychicResults else uiState.myPsychicResults
+    val guardResults = if (uiState.isSpectator) uiState.allGuardResults else uiState.myGuardResults
     if (fellows.isEmpty() && lovers.isEmpty() && seerResults.isEmpty() && psychicResults.isEmpty() && guardResults.isEmpty()) return
 
     Column(
@@ -591,6 +609,8 @@ private fun SecretInfoBanner(uiState: WerewolfUiState) {
 
 @Composable
 private fun RoleRevealView(
+    isSpectator: Boolean,
+    allPlayers: List<Player>,
     myPlayer: Player?,
     fellowWerewolves: List<Player>,
     fellowLovers: List<Player>,
@@ -600,6 +620,73 @@ private fun RoleRevealView(
     hostName: String,
     onBeginDiscussion: () -> Unit
 ) {
+    if (isSpectator) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(20.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Card(
+                shape = RoundedCornerShape(28.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = "👁️ 観戦モード：配役一覧",
+                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "全員の役職と各陣営の秘密チャットを観戦できます。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        allPlayers.forEach { p ->
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.75f)
+                            ) {
+                                Text(
+                                    text = "${p.name}: ${p.role.displayName}",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(16.dp))
+                    if (isGuest) {
+                        Text(
+                            text = "親機が観戦を開始するのを待っています…",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                    } else {
+                        Button(
+                            onClick = onBeginDiscussion,
+                            shape = RoundedCornerShape(18.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("👁️ 観戦を開始する")
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
     val role = myPlayer?.role ?: Role.VILLAGER
     val containerColor = when (role) {
         Role.WEREWOLF, Role.MADMAN, Role.LISTENING_MADMAN -> MaterialTheme.colorScheme.errorContainer
@@ -761,7 +848,8 @@ private fun RoleRevealView(
 private fun PlayerStatusStrip(
     players: List<Player>,
     myPlayerId: String,
-    hostPlayerId: String
+    hostPlayerId: String,
+    revealAllRoles: Boolean = false
 ) {
     LazyRow(
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
@@ -803,8 +891,9 @@ private fun PlayerStatusStrip(
                         )
                     }
                     Spacer(modifier = Modifier.width(6.dp))
+                    val roleText = if (revealAllRoles) "(${player.role.displayName})" else ""
                     Text(
-                        text = if (player.isAlive) player.name else "${player.name}(脱落)",
+                        text = if (player.isAlive) "${player.name}$roleText" else "${player.name}$roleText(脱落)",
                         style = MaterialTheme.typography.labelMedium
                     )
                     if (isHost) {
@@ -1038,6 +1127,106 @@ private fun NightSecretChatPanel(
     onRequestExtension: () -> Unit,
     onSelectTarget: (String) -> Unit
 ) {
+    if (uiState.isSpectator) {
+        val wolfMsgs = uiState.nightChatMessages.filter { it.channel == NightChatChannel.WEREWOLF }
+        val loverMsgs = uiState.nightChatMessages.filter { it.channel == NightChatChannel.LOVER }
+        val hasLovers = uiState.config.safeLoversCount > 0 || loverMsgs.isNotEmpty()
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "👁️ 観戦：各陣営の秘密チャット",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer
+                    ) {
+                        Text(
+                            text = "残り ${uiState.nightTimerSeconds}秒",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "🐺 人狼陣営の秘密チャット",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.error
+                )
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(if (hasLovers) 92.dp else 150.dp)
+                ) {
+                    if (wolfMsgs.isEmpty()) {
+                        Box(modifier = Modifier.fillMaxSize().padding(8.dp), contentAlignment = Alignment.Center) {
+                            Text("人狼陣営の相談を待機中…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    } else {
+                        LazyColumn(
+                            contentPadding = PaddingValues(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            items(wolfMsgs, key = { it.id }) { msg ->
+                                Text(
+                                    text = "${msg.speakerName}: ${msg.text}",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                        }
+                    }
+                }
+                if (hasLovers) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "💘 恋人陣営の秘密チャット",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.tertiary
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(92.dp)
+                    ) {
+                        if (loverMsgs.isEmpty()) {
+                            Box(modifier = Modifier.fillMaxSize().padding(8.dp), contentAlignment = Alignment.Center) {
+                                Text("恋人陣営の相談を待機中…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        } else {
+                            LazyColumn(
+                                contentPadding = PaddingValues(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                items(loverMsgs, key = { it.id }) { msg ->
+                                    Text(
+                                        text = "${msg.speakerName}: ${msg.text}",
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
     val channel = uiState.nightChatChannel ?: return
     val isWolfChannel = channel == NightChatChannel.WEREWOLF
     val isUrgent = uiState.nightTimerSeconds <= 10
