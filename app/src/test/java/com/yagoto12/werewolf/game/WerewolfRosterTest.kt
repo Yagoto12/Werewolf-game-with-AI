@@ -282,13 +282,14 @@ class WerewolfRosterTest {
     @Test
     fun knowledgeDatasetIncludesAllFourSourcesAndRoleSpecificGuidance() {
         val urls = WerewolfKnowledgeDataset.SOURCES.map { it.url }
-        assertEquals(6, urls.size)
+        assertEquals(7, urls.size)
         assertTrue(urls.contains("https://jinrodou.com/novice-knowledge/"))
         assertTrue(urls.contains("https://jinrodou.com/psychic/#toc6"))
         assertTrue(urls.contains("https://jinrodou.com/fortune-teller/"))
         assertTrue(urls.contains("https://jinrodou.com/wol/"))
         assertTrue(urls.contains("https://jinrodou.com/hunter/"))
         assertTrue(urls.contains("https://jinrodou.com/madman/"))
+        assertTrue(urls.contains("https://wikiwiki.jp/torojin/12C%E8%81%B4%E7%8B%82"))
 
         assertTrue(WerewolfKnowledgeDataset.buildPromptKnowledge(Role.PSYCHIC).contains("霊能ローラー"))
         assertTrue(WerewolfKnowledgeDataset.buildPromptKnowledge(Role.SEER).contains("対抗CO"))
@@ -923,5 +924,93 @@ class WerewolfRosterTest {
             "Expected split pair boost to increase split count ($splitCountHighBoost > $splitCountZeroBoost)",
             splitCountHighBoost > splitCountZeroBoost
         )
+    }
+
+    @Test
+    fun preset12CListeningMadmanAssignsExactRolesAndFoxWinConditionWorks() {
+        val config = GameConfig.preset12CListeningMadman()
+        assertTrue(config.is12CListeningMadman)
+        assertEquals(12, config.safeTotalPlayers)
+        assertEquals(3, config.villagerCount)
+
+        val guests = (1..7).map { idx -> WerewolfRoster.GUEST_PLAYER_IDS[idx - 1] to "プレイヤー$idx" }
+        val players = WerewolfRoster.createPlayers(
+            config = config,
+            hostName = "ホスト",
+            guestPlayers = guests,
+            random = Random(123)
+        )
+        assertEquals(12, players.size)
+        assertEquals(8, players.count { it.isHuman })
+        assertEquals(4, players.count { !it.isHuman })
+        assertEquals(2, players.count { it.role == Role.WEREWOLF })
+        assertEquals(1, players.count { it.role == Role.SEER })
+        assertEquals(1, players.count { it.role == Role.PSYCHIC })
+        assertEquals(1, players.count { it.role == Role.HUNTER })
+        assertEquals(1, players.count { it.role == Role.LISTENING_MADMAN })
+        assertEquals(2, players.count { it.role == Role.FREEMASON })
+        assertEquals(1, players.count { it.role == Role.FOX })
+        assertEquals(3, players.count { it.role == Role.VILLAGER })
+
+        // Fox wins when all werewolves are dead and Fox is alive
+        val wolvesDeadFoxAlive = players.map {
+            if (it.role == Role.WEREWOLF) it.copy(isAlive = false) else it
+        }
+        assertEquals(Winner.FOX, WerewolfRoster.checkWinner(wolvesDeadFoxAlive))
+
+        // Villagers win when both wolves and Fox are dead
+        val wolvesAndFoxDead = players.map {
+            if (it.role == Role.WEREWOLF || it.role == Role.FOX) it.copy(isAlive = false) else it
+        }
+        assertEquals(Winner.VILLAGERS, WerewolfRoster.checkWinner(wolvesAndFoxDead))
+
+        // 12C knowledge dataset includes wiki source & role strategies
+        assertTrue(WerewolfKnowledgeDataset.SOURCES.any { it.url.contains("wikiwiki.jp/torojin/12C") })
+        assertTrue(WerewolfKnowledgeDataset.buildPromptKnowledge(Role.FOX, config).contains("妖狐"))
+        assertTrue(WerewolfKnowledgeDataset.buildPromptKnowledge(Role.LISTENING_MADMAN, config).contains("聴狂人"))
+        assertTrue(WerewolfKnowledgeDataset.buildPromptKnowledge(Role.FREEMASON, config).contains("初日FO"))
+    }
+
+    @Test
+    fun onlineMatchmakingRulesEnforceHostRequirementAndWaitTimers() {
+        val base = 1_000_000L
+        // No 6GB+ host -> never starts even with 8 players
+        val noHostMembers = (1..8).map { i ->
+            com.yagoto12.werewolf.net.OnlineLobbyMember("c$i", "P$i", canHost = false, joinedAtMs = base + i * 100L, lastSeenMs = base)
+        }
+        val noHostEval = com.yagoto12.werewolf.net.OnlineMatchmakingRules.evaluateLobby(noHostMembers, base + 300_000L)
+        assertNull(noHostEval.host)
+        assertFalse(noHostEval.shouldStartNow)
+
+        // 1 player (with 6GB+ host): 180s (3 min)
+        val oneMember = listOf(
+            com.yagoto12.werewolf.net.OnlineLobbyMember("c1", "Host", canHost = true, joinedAtMs = base, lastSeenMs = base)
+        )
+        assertFalse(com.yagoto12.werewolf.net.OnlineMatchmakingRules.evaluateLobby(oneMember, base + 179_000L).shouldStartNow)
+        assertTrue(com.yagoto12.werewolf.net.OnlineMatchmakingRules.evaluateLobby(oneMember, base + 180_000L).shouldStartNow)
+
+        // 2..4 players: 120s (2 min)
+        val threeMembers = (1..3).map { i ->
+            com.yagoto12.werewolf.net.OnlineLobbyMember("c$i", "P$i", canHost = (i == 2), joinedAtMs = base + i * 1000L, lastSeenMs = base)
+        }
+        val threeEvalBefore = com.yagoto12.werewolf.net.OnlineMatchmakingRules.evaluateLobby(threeMembers, base + 1_000L + 119_000L)
+        assertEquals("c2", threeEvalBefore.host?.clientId)
+        assertFalse(threeEvalBefore.shouldStartNow)
+        assertTrue(com.yagoto12.werewolf.net.OnlineMatchmakingRules.evaluateLobby(threeMembers, base + 1_000L + 120_000L).shouldStartNow)
+
+        // 5..7 players: 90s (1m30s)
+        val sixMembers = (1..6).map { i ->
+            com.yagoto12.werewolf.net.OnlineLobbyMember("c$i", "P$i", canHost = (i == 1), joinedAtMs = base, lastSeenMs = base)
+        }
+        assertFalse(com.yagoto12.werewolf.net.OnlineMatchmakingRules.evaluateLobby(sixMembers, base + 89_000L).shouldStartNow)
+        assertTrue(com.yagoto12.werewolf.net.OnlineMatchmakingRules.evaluateLobby(sixMembers, base + 90_000L).shouldStartNow)
+
+        // 8 players: instant start (0s)
+        val eightMembers = (1..8).map { i ->
+            com.yagoto12.werewolf.net.OnlineLobbyMember("c$i", "P$i", canHost = (i == 8), joinedAtMs = base, lastSeenMs = base)
+        }
+        val eightEval = com.yagoto12.werewolf.net.OnlineMatchmakingRules.evaluateLobby(eightMembers, base)
+        assertEquals("c8", eightEval.host?.clientId)
+        assertTrue(eightEval.shouldStartNow)
     }
 }

@@ -117,6 +117,8 @@ fun WerewolfStartScreen(
     onSelectSoloMode: () -> Unit,
     onStartHostMode: () -> Unit,
     onStartGuestMode: () -> Unit,
+    onStartOnlineMatchmaking: () -> Unit,
+    onCancelOnlineMatchmaking: () -> Unit,
     onSelectTransportMode: (ConnectionTransportMode) -> Unit,
     onConnectNearbyPeer: (NearbyPeer) -> Unit,
     onRefreshNearbyPeers: () -> Unit,
@@ -130,6 +132,10 @@ fun WerewolfStartScreen(
     onUpdatePsychicCount: (Int) -> Unit,
     onUpdateHunterCount: (Int) -> Unit,
     onUpdateMadmanCount: (Int) -> Unit,
+    onUpdateListeningMadmanCount: (Int) -> Unit,
+    onUpdateFreemasonCount: (Int) -> Unit,
+    onUpdateFoxCount: (Int) -> Unit,
+    onApply12CPreset: () -> Unit,
     onUpdateBakerCount: (Int) -> Unit,
     onUpdateLoversCount: (Int) -> Unit,
     onUpdateHostMode: (GameHostMode) -> Unit,
@@ -287,6 +293,8 @@ fun WerewolfStartScreen(
                 onSelectSoloMode = onSelectSoloMode,
                 onStartHostMode = onStartHostMode,
                 onStartGuestMode = onStartGuestMode,
+                onStartOnlineMatchmaking = onStartOnlineMatchmaking,
+                onCancelOnlineMatchmaking = onCancelOnlineMatchmaking,
                 onSelectTransportMode = onSelectTransportMode,
                 onConnectNearbyPeer = onConnectNearbyPeer,
                 onRefreshNearbyPeers = onRefreshNearbyPeers,
@@ -352,6 +360,10 @@ fun WerewolfStartScreen(
                     onUpdatePsychicCount = onUpdatePsychicCount,
                     onUpdateHunterCount = onUpdateHunterCount,
                     onUpdateMadmanCount = onUpdateMadmanCount,
+                    onUpdateListeningMadmanCount = onUpdateListeningMadmanCount,
+                    onUpdateFreemasonCount = onUpdateFreemasonCount,
+                    onUpdateFoxCount = onUpdateFoxCount,
+                    onApply12CPreset = onApply12CPreset,
                     onUpdateBakerCount = onUpdateBakerCount,
                     onUpdateLoversCount = onUpdateLoversCount,
                     onUpdateHostMode = onUpdateHostMode
@@ -558,6 +570,8 @@ private fun ModeAndNfcCard(
     onSelectSoloMode: () -> Unit,
     onStartHostMode: () -> Unit,
     onStartGuestMode: () -> Unit,
+    onStartOnlineMatchmaking: () -> Unit,
+    onCancelOnlineMatchmaking: () -> Unit,
     onSelectTransportMode: (ConnectionTransportMode) -> Unit,
     onConnectNearbyPeer: (NearbyPeer) -> Unit,
     onRefreshNearbyPeers: () -> Unit,
@@ -671,6 +685,86 @@ private fun ModeAndNfcCard(
                     label = { Text("子機") },
                     modifier = Modifier.weight(1f)
                 )
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            FilledTonalButton(
+                onClick = {
+                    if (uiState.isOnlineMatchmaking) {
+                        onCancelOnlineMatchmaking()
+                    } else {
+                        onStartOnlineMatchmaking()
+                    }
+                },
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Public,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = if (uiState.isOnlineMatchmaking) {
+                        "5G/LTE 野良マッチングをキャンセル"
+                    } else {
+                        "🌐 5G/LTE オンライン野良マッチ（12C聴狂・最大8人）"
+                    },
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                )
+            }
+
+            if (uiState.isOnlineMatchmaking) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = MaterialTheme.colorScheme.tertiaryContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.5.dp,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = "12C聴狂 野良マッチ待機中（${uiState.onlineLobbyCount}/8人）",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onTertiaryContainer
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        val min = uiState.onlineLobbyRemainingSeconds / 60
+                        val sec = uiState.onlineLobbyRemainingSeconds % 60
+                        Text(
+                            text = if (uiState.onlineLobbyHasHost) {
+                                "親機(6GB以上): 確保済み ・ 強制開始まで ${min}:${"%02d".format(sec)}（8人集まれば即開始）"
+                            } else {
+                                "6GB以上の親機端末が1人以上入るのを待っています..."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer
+                        )
+                        if (uiState.onlineLobbyMemberNames.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "参加中: ${uiState.onlineLobbyMemberNames.joinToString(" / ")}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "※固定配役: 12C聴狂（村3/狼2/占1/霊1/聴狂1/狩1/共2/狐1）・不足分はAIが参加",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f)
+                        )
+                    }
+                }
             }
 
             // Host / Guest Transport Selection & Pairing Panel
@@ -880,6 +974,10 @@ private fun GameSettingsCard(
     onUpdatePsychicCount: (Int) -> Unit,
     onUpdateHunterCount: (Int) -> Unit,
     onUpdateMadmanCount: (Int) -> Unit,
+    onUpdateListeningMadmanCount: (Int) -> Unit,
+    onUpdateFreemasonCount: (Int) -> Unit,
+    onUpdateFoxCount: (Int) -> Unit,
+    onApply12CPreset: () -> Unit,
     onUpdateBakerCount: (Int) -> Unit,
     onUpdateLoversCount: (Int) -> Unit,
     onUpdateHostMode: (GameHostMode) -> Unit
@@ -908,6 +1006,12 @@ private fun GameSettingsCard(
 
             Spacer(modifier = Modifier.height(12.dp))
 
+            FilterChip(
+                selected = config.is12CListeningMadman,
+                onClick = onApply12CPreset,
+                label = { Text("⭐ 12C聴狂プリセット（村3/狼2/占1/霊1/聴狂1/狩1/共2/狐1）") }
+            )
+            Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = "人数（人間含む・最大12人）",
                 style = MaterialTheme.typography.labelMedium,
@@ -1059,6 +1163,67 @@ private fun GameSettingsCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "聴狂人（狼密談を聴ける）",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(0, 1).forEach { count ->
+                            FilterChip(
+                                selected = config.safeListeningMadmanCount == count,
+                                onClick = { onUpdateListeningMadmanCount(count) },
+                                label = { Text("${count}人") }
+                            )
+                        }
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "妖狐（第3陣営・6人以上）",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(0, 1).forEach { count ->
+                            FilterChip(
+                                selected = config.safeFoxCount == count,
+                                enabled = count == 0 || config.safeTotalPlayers >= 6,
+                                onClick = { onUpdateFoxCount(count) },
+                                label = { Text("${count}人") }
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "共有者（7人以上）",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(0, 2).forEach { count ->
+                            FilterChip(
+                                selected = config.safeFreemasonCount == count,
+                                enabled = count == 0 || config.safeTotalPlayers >= 7,
+                                onClick = { onUpdateFreemasonCount(count) },
+                                label = { Text("${count}人") }
+                            )
+                        }
+                    }
+                }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "恋人（第3陣営・6人以上）",

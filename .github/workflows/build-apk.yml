@@ -31,8 +31,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v-x.8.0-beta
-          name: "x.8.0(Beta) - 恋人・パン屋・12人対応・夜チャット＆並列AI思考"
-          body: "恋人の夜未選択での死亡を廃止 / 残り3秒以内で人狼未選択かつ仲間AI生存時はAIの好み先を自動選択 / 「誰が怪しい？」質問へ必ず1〜2名+簡潔理由で回答 / 3分経過で各AI吊り先意見出し＆3分半で強制投票 / 投票中もAIが並行して票を思考 (versionCode=16 / 上書き更新対応)"
+          name: "x.8.0(Beta) - 5G/LTE野良マッチ(12C聴狂)・妖狐/聴狂人/共有者＆Gemma 3 1B子機"
+          body: "5G/LTE対応サーバーレス野良マッチング（12C聴狂固定・6GB以上親機自動選出・8人即開始・1人3分/2〜4人2分/5〜7人1分半強制開始） / 妖狐・聴狂人・共有者＆12C聴狂攻略データ追加 / 子機専用Gemma 3 1B(2〜4人並列思考/ON-OFF)＆確定まで送信中のみ表示 (versionCode=16 / 上書き更新対応)"
           files: app/build/outputs/apk/debug/app-debug.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

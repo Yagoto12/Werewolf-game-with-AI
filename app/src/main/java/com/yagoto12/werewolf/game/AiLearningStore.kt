@@ -344,6 +344,9 @@ object AiLearningLogic {
             Winner.WEREWOLF -> {
                 "人狼（$wolfText）が${totalDays}日目で逃げ切り勝利。村人は残り吊り回数とライン整理、人狼は視点漏れの防止が強い。"
             }
+            Winner.FOX -> {
+                "妖狐が${totalDays}日目まで潜伏し続けて単独勝利。12C聴狂では狭いグレーに潜む妖狐の呪殺と潜伏位置の精査が重要。"
+            }
             Winner.LOVERS -> {
                 "恋人陣営が${totalDays}日目まで2人とも生き残って逆転勝利！露骨に庇わず自然に盤面を誘導した動きが効いた。"
             }

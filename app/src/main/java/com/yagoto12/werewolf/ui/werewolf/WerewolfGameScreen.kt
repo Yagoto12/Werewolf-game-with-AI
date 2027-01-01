@@ -104,6 +104,8 @@ fun WerewolfApp(
                 onSelectSoloMode = { viewModel.selectSoloMode() },
                 onStartHostMode = { viewModel.startHostMode() },
                 onStartGuestMode = { viewModel.startGuestMode() },
+                onStartOnlineMatchmaking = { viewModel.startOnlineMatchmaking() },
+                onCancelOnlineMatchmaking = { viewModel.cancelOnlineMatchmaking() },
                 onSelectTransportMode = { viewModel.selectConnectionTransportMode(it) },
                 onConnectNearbyPeer = { viewModel.connectToNearbyPeer(it) },
                 onRefreshNearbyPeers = { viewModel.refreshNearbyPeers() },
@@ -117,6 +119,10 @@ fun WerewolfApp(
                 onUpdatePsychicCount = { viewModel.updatePsychicCount(it) },
                 onUpdateHunterCount = { viewModel.updateHunterCount(it) },
                 onUpdateMadmanCount = { viewModel.updateMadmanCount(it) },
+                onUpdateListeningMadmanCount = { viewModel.updateListeningMadmanCount(it) },
+                onUpdateFreemasonCount = { viewModel.updateFreemasonCount(it) },
+                onUpdateFoxCount = { viewModel.updateFoxCount(it) },
+                onApply12CPreset = { viewModel.apply12CListeningMadmanPreset() },
                 onUpdateBakerCount = { viewModel.updateBakerCount(it) },
                 onUpdateLoversCount = { viewModel.updateLoversCount(it) },
                 onUpdateHostMode = { viewModel.updateHostMode(it) },
@@ -255,9 +261,9 @@ private fun WerewolfGameScreen(
                                 text = "${myRole.displayName}$roleSuffix",
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                 color = when (myRole) {
-                                    Role.WEREWOLF, Role.MADMAN -> MaterialTheme.colorScheme.error
-                                    Role.SEER, Role.LOVER -> MaterialTheme.colorScheme.tertiary
-                                    Role.PSYCHIC -> MaterialTheme.colorScheme.secondary
+                                    Role.WEREWOLF, Role.MADMAN, Role.LISTENING_MADMAN -> MaterialTheme.colorScheme.error
+                                    Role.SEER, Role.LOVER, Role.FOX -> MaterialTheme.colorScheme.tertiary
+                                    Role.PSYCHIC, Role.FREEMASON -> MaterialTheme.colorScheme.secondary
                                     Role.HUNTER, Role.BAKER, Role.VILLAGER -> MaterialTheme.colorScheme.primary
                                 }
                             )
@@ -292,6 +298,7 @@ private fun WerewolfGameScreen(
                         myPlayer = uiState.myPlayer,
                         fellowWerewolves = uiState.fellowWerewolves,
                         fellowLovers = uiState.fellowLovers,
+                        fellowFreemasons = uiState.fellowFreemasons,
                         isGuest = uiState.isGuest,
                         hostMode = uiState.config.hostMode,
                         hostName = uiState.gameHostName,
@@ -587,6 +594,7 @@ private fun RoleRevealView(
     myPlayer: Player?,
     fellowWerewolves: List<Player>,
     fellowLovers: List<Player>,
+    fellowFreemasons: List<Player>,
     isGuest: Boolean,
     hostMode: GameHostMode,
     hostName: String,
@@ -594,30 +602,32 @@ private fun RoleRevealView(
 ) {
     val role = myPlayer?.role ?: Role.VILLAGER
     val containerColor = when (role) {
-        Role.WEREWOLF, Role.MADMAN -> MaterialTheme.colorScheme.errorContainer
-        Role.SEER, Role.LOVER -> MaterialTheme.colorScheme.tertiaryContainer
-        Role.PSYCHIC -> MaterialTheme.colorScheme.secondaryContainer
+        Role.WEREWOLF, Role.MADMAN, Role.LISTENING_MADMAN -> MaterialTheme.colorScheme.errorContainer
+        Role.SEER, Role.LOVER, Role.FOX -> MaterialTheme.colorScheme.tertiaryContainer
+        Role.PSYCHIC, Role.FREEMASON -> MaterialTheme.colorScheme.secondaryContainer
         Role.HUNTER, Role.BAKER, Role.VILLAGER -> MaterialTheme.colorScheme.primaryContainer
     }
     val badgeColor = when (role) {
-        Role.WEREWOLF, Role.MADMAN -> MaterialTheme.colorScheme.error
-        Role.SEER, Role.LOVER -> MaterialTheme.colorScheme.tertiary
-        Role.PSYCHIC -> MaterialTheme.colorScheme.secondary
+        Role.WEREWOLF, Role.MADMAN, Role.LISTENING_MADMAN -> MaterialTheme.colorScheme.error
+        Role.SEER, Role.LOVER, Role.FOX -> MaterialTheme.colorScheme.tertiary
+        Role.PSYCHIC, Role.FREEMASON -> MaterialTheme.colorScheme.secondary
         Role.HUNTER, Role.BAKER, Role.VILLAGER -> MaterialTheme.colorScheme.primary
     }
     val iconColor = when (role) {
-        Role.WEREWOLF, Role.MADMAN -> MaterialTheme.colorScheme.onError
-        Role.SEER, Role.LOVER -> MaterialTheme.colorScheme.onTertiary
-        Role.PSYCHIC -> MaterialTheme.colorScheme.onSecondary
+        Role.WEREWOLF, Role.MADMAN, Role.LISTENING_MADMAN -> MaterialTheme.colorScheme.onError
+        Role.SEER, Role.LOVER, Role.FOX -> MaterialTheme.colorScheme.onTertiary
+        Role.PSYCHIC, Role.FREEMASON -> MaterialTheme.colorScheme.onSecondary
         Role.HUNTER, Role.BAKER, Role.VILLAGER -> MaterialTheme.colorScheme.onPrimary
     }
     val icon = when (role) {
         Role.WEREWOLF -> Icons.Rounded.NightlightRound
-        Role.MADMAN -> Icons.Rounded.Warning
+        Role.MADMAN, Role.LISTENING_MADMAN -> Icons.Rounded.Warning
         Role.SEER -> Icons.Rounded.Visibility
         Role.PSYCHIC -> Icons.Rounded.Psychology
         Role.HUNTER -> Icons.Rounded.AutoAwesome
         Role.BAKER -> Icons.Rounded.AutoAwesome
+        Role.FREEMASON -> Icons.Rounded.Person
+        Role.FOX -> Icons.Rounded.AutoAwesome
         Role.LOVER -> Icons.Rounded.Favorite
         Role.VILLAGER -> Icons.Rounded.Person
     }
@@ -688,6 +698,19 @@ private fun RoleRevealView(
                     ) {
                         Text(
                             text = "💘 あなたの恋人: ${fellowLovers.joinToString("・") { it.name }}",
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                        )
+                    }
+                }
+                if (fellowFreemasons.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f)
+                    ) {
+                        Text(
+                            text = "🤝 仲間の共有者（確白）: ${fellowFreemasons.joinToString("・") { it.name }}",
                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
                         )
@@ -1113,10 +1136,13 @@ private fun NightSecretChatPanel(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = if (isWolfChannel) {
-                                "仲間の人狼と襲撃先や作戦を相談しよう！（残り10秒で対象選択が解放されます）"
-                            } else {
-                                "恋人と明日の立ち回りを相談しよう！（残り10秒で対象選択が解放されます）"
+                            text = when {
+                                uiState.isNightChatReadOnly ->
+                                    "👂 聴狂人として人狼の密談を聴いています（人狼の名前は見えません・発言不可）"
+                                isWolfChannel ->
+                                    "仲間の人狼と襲撃先や作戦を相談しよう！（残り10秒で対象選択が解放されます）"
+                                else ->
+                                    "恋人と明日の立ち回りを相談しよう！（残り10秒で対象選択が解放されます）"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1205,8 +1231,16 @@ private fun NightSecretChatPanel(
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            // Private chat input
-            Row(
+            // Private chat input (hidden for read-only Listening Madman)
+            if (uiState.isNightChatReadOnly) {
+                Text(
+                    text = "👂 聴狂人は人狼の密談を聴くだけです（指示を覚えて昼に活かそう！）",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
+                    textAlign = TextAlign.Center
+                )
+            } else Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -1355,7 +1389,7 @@ private fun GameOverView(
             colors = CardDefaults.cardColors(
                 containerColor = when (winner) {
                     Winner.VILLAGERS -> MaterialTheme.colorScheme.primaryContainer
-                    Winner.LOVERS -> MaterialTheme.colorScheme.tertiaryContainer
+                    Winner.LOVERS, Winner.FOX -> MaterialTheme.colorScheme.tertiaryContainer
                     Winner.WEREWOLF, null -> MaterialTheme.colorScheme.errorContainer
                 }
             ),
@@ -1393,9 +1427,9 @@ private fun GameOverView(
                             text = player.role.displayName,
                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                             color = when (player.role) {
-                                Role.WEREWOLF, Role.MADMAN -> MaterialTheme.colorScheme.error
-                                Role.SEER, Role.LOVER -> MaterialTheme.colorScheme.tertiary
-                                Role.PSYCHIC -> MaterialTheme.colorScheme.secondary
+                                Role.WEREWOLF, Role.MADMAN, Role.LISTENING_MADMAN -> MaterialTheme.colorScheme.error
+                                Role.SEER, Role.LOVER, Role.FOX -> MaterialTheme.colorScheme.tertiary
+                                Role.PSYCHIC, Role.FREEMASON -> MaterialTheme.colorScheme.secondary
                                 Role.HUNTER, Role.BAKER, Role.VILLAGER -> MaterialTheme.colorScheme.primary
                             }
                         )

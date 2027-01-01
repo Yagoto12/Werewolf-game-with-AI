@@ -137,11 +137,13 @@ object MultiplayerCodec {
         val guestRole = players.firstOrNull { it.id == viewerId }?.role
         val guestIsWolf = guestRole == Role.WEREWOLF
         val guestIsLover = guestRole == Role.LOVER
+        val guestIsFreemason = guestRole == Role.FREEMASON
         return players.map { p ->
             when {
                 p.id == viewerId -> p
                 guestIsWolf && p.role == Role.WEREWOLF -> p
                 guestIsLover && p.role == Role.LOVER -> p
+                guestIsFreemason && p.role == Role.FREEMASON -> p
                 else -> p.copy(role = Role.VILLAGER)
             }
         }
@@ -157,6 +159,9 @@ object MultiplayerCodec {
             put("psychicCount", state.config.safePsychicCount)
             put("hunterCount", state.config.safeHunterCount)
             put("madmanCount", state.config.safeMadmanCount)
+            put("listeningMadmanCount", state.config.safeListeningMadmanCount)
+            put("freemasonCount", state.config.safeFreemasonCount)
+            put("foxCount", state.config.safeFoxCount)
             put("bakerCount", state.config.safeBakerCount)
             put("loversCount", state.config.safeLoversCount)
             put("hostMode", state.config.hostMode.name)
@@ -263,6 +268,9 @@ object MultiplayerCodec {
             psychicCount = obj.optInt("psychicCount", 0),
             hunterCount = obj.optInt("hunterCount", 0),
             madmanCount = obj.optInt("madmanCount", 0),
+            listeningMadmanCount = obj.optInt("listeningMadmanCount", 0),
+            freemasonCount = obj.optInt("freemasonCount", 0),
+            foxCount = obj.optInt("foxCount", 0),
             bakerCount = obj.optInt("bakerCount", 0),
             loversCount = obj.optInt("loversCount", 0),
             hostMode = hostMode

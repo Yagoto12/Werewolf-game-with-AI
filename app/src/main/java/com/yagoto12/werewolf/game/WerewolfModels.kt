@@ -27,6 +27,18 @@ enum class Role(val displayName: String, val description: String) {
         displayName = "狂人",
         description = "人間扱い（占い結果は白）ですが人狼陣営です。必ず占い師か霊能者を騙って村を混乱させ、人狼の勝利を導きましょう。"
     ),
+    LISTENING_MADMAN(
+        displayName = "聴狂人",
+        description = "人狼の夜の密談を聴くことができる狂人（人間扱い・人狼陣営）。人狼の名前は見えないため、人狼の指示を聴いて占い師や霊能者を騙り連携します。"
+    ),
+    FREEMASON(
+        displayName = "共有者",
+        description = "2人で互いが村人陣営と分かっている確白の役職です。初日FOで進行役を担い、村の議論を導きます。"
+    ),
+    FOX(
+        displayName = "妖狐",
+        description = "第3陣営です。人狼に襲撃されても死にませんが、占い師に占われると呪殺されます。決着時に生き残っていれば妖狐陣営の単独勝利です。"
+    ),
     LOVER(
         displayName = "恋人",
         description = "第3陣営です。2人で結ばれており、片方が脱落すると後を追って死亡します。夜に2人で相談でき、決着時に生き残っていれば単独勝利です。"
@@ -36,9 +48,13 @@ enum class Role(val displayName: String, val description: String) {
         description = "議論と投票で人狼を見つけ出し、全員追放すれば村人陣営の勝利です。"
     );
 
-    /** True for roles that win with the werewolf side (including Madman). */
+    /** True for roles that win with the werewolf side (including Madman and Listening Madman). */
     val isWerewolfTeam: Boolean
-        get() = this == WEREWOLF || this == MADMAN
+        get() = this == WEREWOLF || this == MADMAN || this == LISTENING_MADMAN
+
+    /** True for either Madman variant. */
+    val isMadmanRole: Boolean
+        get() = this == MADMAN || this == LISTENING_MADMAN
 
     /** True only for actual werewolves (parity count, Seer/Psychic black result, attack immunity). */
     val countsAsWerewolf: Boolean
@@ -47,6 +63,10 @@ enum class Role(val displayName: String, val description: String) {
     /** True for Lover third-party faction. */
     val isLoverTeam: Boolean
         get() = this == LOVER
+
+    /** True for Fox third-party faction. */
+    val isFoxTeam: Boolean
+        get() = this == FOX
 }
 
 enum class GameHostMode(val label: String, val description: String) {
@@ -63,7 +83,8 @@ enum class GameHostMode(val label: String, val description: String) {
 enum class MultiplayerMode {
     SOLO,
     HOST,
-    GUEST
+    GUEST,
+    ONLINE_MATCH
 }
 
 enum class ConnectionTransportMode(val label: String, val description: String) {
@@ -74,6 +95,10 @@ enum class ConnectionTransportMode(val label: String, val description: String) {
     NEARBY_CONNECTIONS(
         label = "Nearby",
         description = "Google Nearby Connectionsでルーター不要・簡単に近くの人と接続します（最大4人）"
+    ),
+    ONLINE_MQTT(
+        label = "5G/LTE野良",
+        description = "5G/LTE回線で全国のプレイヤーと自動マッチング（12C聴狂固定・最大8人＋AI）"
     )
 }
 
@@ -85,6 +110,9 @@ data class GameConfig(
     val hunterCount: Int = 0,
     val bakerCount: Int = 0,
     val madmanCount: Int = 0,
+    val listeningMadmanCount: Int = 0,
+    val freemasonCount: Int = 0,
+    val foxCount: Int = 0,
     val loversCount: Int = 0,
     val hostMode: GameHostMode = GameHostMode.PARENT_DEVICE
 ) {
@@ -100,7 +128,14 @@ data class GameConfig(
     val safePsychicCount: Int get() = psychicCount.coerceIn(0, 1)
     val safeHunterCount: Int get() = hunterCount.coerceIn(0, 1)
     val safeBakerCount: Int get() = bakerCount.coerceIn(0, 1)
-    val safeMadmanCount: Int get() = madmanCount.coerceIn(0, 1)
+    val safeListeningMadmanCount: Int get() = listeningMadmanCount.coerceIn(0, 1)
+    // Listening Madman and regular Madman are mutually exclusive
+    val safeMadmanCount: Int
+        get() = if (safeListeningMadmanCount > 0) 0 else madmanCount.coerceIn(0, 1)
+    val safeFreemasonCount: Int
+        get() = if (freemasonCount >= 2 && safeTotalPlayers >= 7) 2 else 0
+    val safeFoxCount: Int
+        get() = if (foxCount >= 1 && safeTotalPlayers >= 6) 1 else 0
     val safeLoversCount: Int
         get() = if (loversCount >= 2 && safeTotalPlayers >= 6) 2 else 0
 
@@ -113,20 +148,62 @@ data class GameConfig(
                 safeHunterCount -
                 safeBakerCount -
                 safeMadmanCount -
+                safeListeningMadmanCount -
+                safeFreemasonCount -
+                safeFoxCount -
                 safeLoversCount
             ).coerceAtLeast(0)
 
+    val is12CListeningMadman: Boolean
+        get() = safeTotalPlayers == 12 &&
+            safeWerewolfCount == 2 &&
+            safeSeerCount == 1 &&
+            safePsychicCount == 1 &&
+            safeHunterCount == 1 &&
+            safeListeningMadmanCount == 1 &&
+            safeFreemasonCount == 2 &&
+            safeFoxCount == 1 &&
+            safeBakerCount == 0 &&
+            safeLoversCount == 0 &&
+            villagerCount == 3
+
     fun roleSummary(): String {
         val parts = mutableListOf<String>()
+        if (is12CListeningMadman) parts.add("【12C聴狂】")
         parts.add("人狼 ${safeWerewolfCount}人")
+        if (safeListeningMadmanCount > 0) parts.add("聴狂人 ${safeListeningMadmanCount}人")
         if (safeMadmanCount > 0) parts.add("狂人 ${safeMadmanCount}人")
         if (safeSeerCount > 0) parts.add("占い師 ${safeSeerCount}人")
         if (safePsychicCount > 0) parts.add("霊能者 ${safePsychicCount}人")
         if (safeHunterCount > 0) parts.add("狩人 ${safeHunterCount}人")
+        if (safeFreemasonCount > 0) parts.add("共有者 ${safeFreemasonCount}人")
         if (safeBakerCount > 0) parts.add("パン屋 ${safeBakerCount}人")
+        if (safeFoxCount > 0) parts.add("妖狐 ${safeFoxCount}人")
         if (safeLoversCount > 0) parts.add("恋人 ${safeLoversCount}人")
         if (villagerCount > 0) parts.add("村人 ${villagerCount}人")
         return parts.joinToString(" / ")
+    }
+
+    companion object {
+        /**
+         * 12C聴狂: 村3 / 狼2 / 占1 / 霊1 / 聴狂1 / 狩1 / 共2 / 狐1 (計12人)
+         */
+        fun preset12CListeningMadman(hostMode: GameHostMode = GameHostMode.PARENT_DEVICE): GameConfig {
+            return GameConfig(
+                totalPlayers = 12,
+                werewolfCount = 2,
+                seerCount = 1,
+                psychicCount = 1,
+                hunterCount = 1,
+                bakerCount = 0,
+                madmanCount = 0,
+                listeningMadmanCount = 1,
+                freemasonCount = 2,
+                foxCount = 1,
+                loversCount = 0,
+                hostMode = hostMode
+            )
+        }
     }
 }
 
@@ -172,6 +249,10 @@ enum class Winner(val title: String, val subtitle: String) {
     WEREWOLF(
         title = "人狼陣営の勝利！",
         subtitle = "村は人狼に支配されてしまいました。"
+    ),
+    FOX(
+        title = "妖狐陣営の勝利！",
+        subtitle = "妖狐が最後まで生き残り、村と人狼を出し抜いて単独勝利を収めました！"
     ),
     LOVERS(
         title = "恋人陣営の勝利！",
@@ -278,8 +359,9 @@ data class GameLogEntry(
 object WerewolfRoster {
     const val HOST_PLAYER_ID = "human"
     const val GUEST_PLAYER_ID = "guest"
-    val GUEST_PLAYER_IDS = listOf("guest", "guest_2", "guest_3")
-    const val MAX_HUMAN_PLAYERS = 4
+    val GUEST_PLAYER_IDS = listOf("guest", "guest_2", "guest_3", "guest_4", "guest_5", "guest_6", "guest_7")
+    const val MAX_LOCAL_HUMAN_PLAYERS = 4
+    const val MAX_HUMAN_PLAYERS = 8
     const val FIRST_AI_ID = "ai_1"
 
     val AI_TEMPLATES = listOf(
@@ -612,7 +694,7 @@ object WerewolfRoster {
             personality = "プレイヤー",
             avatarColorIndex = 0
         )
-        val guestAvatarColors = listOf(2, 4, 6)
+        val guestAvatarColors = listOf(2, 4, 6, 8, 9, 10, 11)
         val guestList = resolvedGuests.mapIndexed { idx, (guestId, rawGuestName) ->
             val uniqueName = deduplicateHumanName(rawGuestName, usedHumanNames, fallback = "子機${idx + 1}")
             usedHumanNames.add(uniqueName)
@@ -660,6 +742,12 @@ object WerewolfRoster {
         cursor = (cursor + config.safeBakerCount).coerceAtMost(indices.size)
         val madmanIndices = indices.subList(cursor, (cursor + config.safeMadmanCount).coerceAtMost(indices.size)).toSet()
         cursor = (cursor + config.safeMadmanCount).coerceAtMost(indices.size)
+        val listeningMadmanIndices = indices.subList(cursor, (cursor + config.safeListeningMadmanCount).coerceAtMost(indices.size)).toSet()
+        cursor = (cursor + config.safeListeningMadmanCount).coerceAtMost(indices.size)
+        val freemasonIndices = indices.subList(cursor, (cursor + config.safeFreemasonCount).coerceAtMost(indices.size)).toSet()
+        cursor = (cursor + config.safeFreemasonCount).coerceAtMost(indices.size)
+        val foxIndices = indices.subList(cursor, (cursor + config.safeFoxCount).coerceAtMost(indices.size)).toSet()
+        cursor = (cursor + config.safeFoxCount).coerceAtMost(indices.size)
         val loverIndices = if (config.safeLoversCount == 2 && cursor + 2 <= indices.size) {
             if (humans.size >= 2 && humanPairingBoostProb > 0f) {
                 val loverSlice = indices.subList(cursor, cursor + 2)
@@ -688,6 +776,9 @@ object WerewolfRoster {
                 in hunterIndices -> Role.HUNTER
                 in bakerIndices -> Role.BAKER
                 in madmanIndices -> Role.MADMAN
+                in listeningMadmanIndices -> Role.LISTENING_MADMAN
+                in freemasonIndices -> Role.FREEMASON
+                in foxIndices -> Role.FOX
                 in loverIndices -> Role.LOVER
                 else -> Role.VILLAGER
             }
@@ -724,15 +815,17 @@ object WerewolfRoster {
     fun checkWinner(players: List<Player>): Winner? {
         val alivePlayers = players.filter { it.isAlive }
         val aliveLovers = alivePlayers.filter { it.role == Role.LOVER }
+        val aliveFoxes = alivePlayers.filter { it.role == Role.FOX }
         val aliveWerewolves = alivePlayers.count { it.role.countsAsWerewolf }
-        // Madman and Lovers count as non-werewolves for parity checks.
-        val aliveNonWerewolves = alivePlayers.count { !it.role.countsAsWerewolf }
+        // In standard Jinro rules, Fox does not count toward human/werewolf parity.
+        val aliveHumansForParity = alivePlayers.count { !it.role.countsAsWerewolf && it.role != Role.FOX }
 
-        val standardEnd = aliveWerewolves == 0 || aliveWerewolves >= aliveNonWerewolves
+        val standardEnd = aliveWerewolves == 0 || aliveWerewolves >= aliveHumansForParity
         return when {
             aliveLovers.isNotEmpty() && (standardEnd || alivePlayers.size <= 2) -> Winner.LOVERS
+            aliveFoxes.isNotEmpty() && standardEnd -> Winner.FOX
             aliveWerewolves == 0 -> Winner.VILLAGERS
-            aliveWerewolves >= aliveNonWerewolves -> Winner.WEREWOLF
+            aliveWerewolves >= aliveHumansForParity -> Winner.WEREWOLF
             else -> null
         }
     }
