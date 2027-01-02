@@ -1,7 +1,7 @@
 package com.yagoto12.werewolf.net
 
 import org.eclipse.paho.client.mqttv3.IMqttDeliveryToken
-import org.eclipse.paho.client.mqttv3.MqttCallback
+import org.eclipse.paho.client.mqttv3.MqttCallbackExtended
 import org.eclipse.paho.client.mqttv3.MqttClient
 import org.eclipse.paho.client.mqttv3.MqttConnectOptions
 import org.eclipse.paho.client.mqttv3.MqttMessage
@@ -12,8 +12,10 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 data class OnlineLobbyMember(
     val clientId: String,
@@ -100,10 +102,16 @@ object OnlineMatchmakingRules {
 /**
  * Serverless 5G/LTE online matchmaker & relay using public MQTT brokers over TLS/TCP.
  * Works across carrier CGNAT (docomo / au / SoftBank / Rakuten 5G & LTE) and Wi-Fi.
+ *
+ * Reliability features:
+ * - Auto re-subscribes to lobby or room topics after mobile reconnects (MqttCallbackExtended)
+ * - Dynamic canHost promotion once a 6GB+ device finishes loading its AI model
+ * - Repeated MATCH_START broadcast so guests on 5G/LTE don't miss match start
+ * - Subscribes synchronously to room topics before sending HELLO/MATCH_START
  */
 class OnlineMqttMatchmaker(
     private val playerName: String,
-    private val canHost: Boolean,
+    canHost: Boolean,
     private val onLobbyUpdate: (OnlineLobbyEvaluation) -> Unit,
     private val onMatchedAsHost: (
         roomId: String,
@@ -130,6 +138,9 @@ class OnlineMqttMatchmaker(
     private val scheduler: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor()
 
     @Volatile
+    private var canHostState: Boolean = canHost
+
+    @Volatile
     private var mqttClient: MqttClient? = null
 
     @Volatile
@@ -138,10 +149,50 @@ class OnlineMqttMatchmaker(
     @Volatile
     private var isRoomHost: Boolean = false
 
+    @Volatile
+    private var matchStartFuture: ScheduledFuture<*>? = null
+
+    @Volatile
+    private var lastMatchStartJson: String? = null
+
+    fun updateCanHost(newCanHost: Boolean) {
+        if (canHostState == newCanHost) return
+        canHostState = newCanHost
+        if (!active.get() || matched.get()) return
+        val now = System.currentTimeMillis()
+        members[clientId] = OnlineLobbyMember(
+            clientId = clientId,
+            name = playerName,
+            canHost = newCanHost,
+            joinedAtMs = joinedAtMs,
+            lastSeenMs = now
+        )
+        publishLobbyHeartbeat()
+    }
+
+    fun stopMatchStartBroadcast() {
+        matchStartFuture?.cancel(false)
+        matchStartFuture = null
+    }
+
     fun start() {
         if (!active.compareAndSet(false, true)) return
         ioExecutor.execute {
             connectToFirstAvailableBroker()
+        }
+    }
+
+    private fun resubscribeCurrentTopics(client: MqttClient) {
+        val roomId = activeRoomId
+        runCatching {
+            if (!matched.get() || roomId == null) {
+                client.subscribe(LOBBY_TOPIC, 1)
+            } else if (isRoomHost) {
+                client.subscribe("$ROOM_TOPIC_PREFIX$roomId/c2h/+", 1)
+            } else {
+                client.subscribe("$ROOM_TOPIC_PREFIX$roomId/h2c/$clientId", 1)
+                client.subscribe("$ROOM_TOPIC_PREFIX$roomId/h2c/all", 1)
+            }
         }
     }
 
@@ -156,11 +207,39 @@ class OnlineMqttMatchmaker(
                 val client = MqttClient(brokerUri, clientId, MemoryPersistence())
                 val options = MqttConnectOptions().apply {
                     isCleanSession = true
-                    connectionTimeout = 8
+                    connectionTimeout = 10
                     keepAliveInterval = 20
                     isAutomaticReconnect = true
                 }
-                client.setCallback(object : MqttCallback {
+                client.setCallback(object : MqttCallbackExtended {
+                    override fun connectComplete(reconnect: Boolean, serverURI: String?) {
+                        if (!active.get()) return
+                        // Always re-subscribe on reconnect because isCleanSession = true clears subscriptions
+                        ioExecutor.execute {
+                            if (!active.get()) return@execute
+                            resubscribeCurrentTopics(client)
+                            if (!matched.get()) {
+                                publishLobbyHeartbeatDirect(client)
+                            } else if (isRoomHost && reconnect) {
+                                lastMatchStartJson?.let { msg ->
+                                    runCatching {
+                                        val m = MqttMessage(msg.toByteArray(Charsets.UTF_8)).apply {
+                                            qos = 1
+                                            isRetained = false
+                                        }
+                                        client.publish(LOBBY_TOPIC, m)
+                                    }
+                                }
+                            }
+                        }
+                        if (reconnect) {
+                            onStatusMessage(
+                                if (matched.get()) "オンライン対戦へ再接続しました"
+                                else "5G/LTE 野良マッチング待機中（再接続完了）"
+                            )
+                        }
+                    }
+
                     override fun connectionLost(cause: Throwable?) {
                         if (active.get()) {
                             onStatusMessage("オンライン接続を再接続中...")
@@ -176,7 +255,7 @@ class OnlineMqttMatchmaker(
                     override fun deliveryComplete(token: IMqttDeliveryToken?) = Unit
                 })
                 client.connect(options)
-                client.subscribe(LOBBY_TOPIC, 0)
+                client.subscribe(LOBBY_TOPIC, 1)
                 connectedClient = client
                 break
             } catch (e: Exception) {
@@ -195,11 +274,11 @@ class OnlineMqttMatchmaker(
         members[clientId] = OnlineLobbyMember(
             clientId = clientId,
             name = playerName,
-            canHost = canHost,
+            canHost = canHostState,
             joinedAtMs = joinedAtMs,
             lastSeenMs = now
         )
-        publishLobbyHeartbeat()
+        publishLobbyHeartbeatDirect(connectedClient)
         onStatusMessage("5G/LTE 野良マッチング待機中（12C聴狂・最大8人）")
 
         scheduler.scheduleWithFixedDelay(
@@ -218,7 +297,7 @@ class OnlineMqttMatchmaker(
         members[clientId] = OnlineLobbyMember(
             clientId = clientId,
             name = playerName,
-            canHost = canHost,
+            canHost = canHostState,
             joinedAtMs = joinedAtMs,
             lastSeenMs = now
         )
@@ -226,10 +305,8 @@ class OnlineMqttMatchmaker(
         val cutoff = now - OnlineMatchmakingRules.STALE_TIMEOUT_MS
         members.entries.removeIf { it.key != clientId && it.value.lastSeenMs < cutoff }
 
-        // Heartbeat every ~2 seconds
-        if ((now / 1000L) % 2L == 0L) {
-            publishLobbyHeartbeat()
-        }
+        // Heartbeat every second for fast discovery & reliable rejoin
+        publishLobbyHeartbeat()
 
         val eval = OnlineMatchmakingRules.evaluateLobby(members.values.toList(), now)
         onLobbyUpdate(eval)
@@ -243,15 +320,29 @@ class OnlineMqttMatchmaker(
         }
     }
 
-    private fun publishLobbyHeartbeat() {
-        val payload = JSONObject().apply {
+    private fun buildHeartbeatJson(): String {
+        return JSONObject().apply {
             put("action", "HEARTBEAT")
             put("clientId", clientId)
             put("name", playerName)
-            put("canHost", canHost)
+            put("canHost", canHostState)
             put("joinedAtMs", joinedAtMs)
+        }.toString()
+    }
+
+    private fun publishLobbyHeartbeat() {
+        publishRaw(LOBBY_TOPIC, buildHeartbeatJson(), qos = 0)
+    }
+
+    private fun publishLobbyHeartbeatDirect(client: MqttClient) {
+        if (!client.isConnected) return
+        runCatching {
+            val msg = MqttMessage(buildHeartbeatJson().toByteArray(Charsets.UTF_8)).apply {
+                qos = 0
+                isRetained = false
+            }
+            client.publish(LOBBY_TOPIC, msg)
         }
-        publishRaw(LOBBY_TOPIC, payload.toString())
     }
 
     private fun handleMqttMessage(topic: String, body: String) {
@@ -326,19 +417,42 @@ class OnlineMqttMatchmaker(
         val client = mqttClient ?: return
         ioExecutor.execute {
             runCatching {
-                client.unsubscribe(LOBBY_TOPIC)
                 client.subscribe("$ROOM_TOPIC_PREFIX$roomId/c2h/+", 1)
+                client.unsubscribe(LOBBY_TOPIC)
             }
-            val startMsg = JSONObject().apply {
+            val startJson = JSONObject().apply {
                 put("action", "MATCH_START")
                 put("roomId", roomId)
                 put("hostClientId", clientId)
                 put("memberClientIds", JSONArray().apply { memberIds.forEach { put(it) } })
-            }
-            // Publish twice for reliability over mobile networks
-            publishRaw(LOBBY_TOPIC, startMsg.toString(), qos = 1)
+            }.toString()
+            lastMatchStartJson = startJson
 
+            // Publish MATCH_START immediately and repeat up to 5 times for reliability on 5G/LTE
+            val sendStart = {
+                if (active.get() && matched.get() && isRoomHost) {
+                    publishRaw(LOBBY_TOPIC, startJson, qos = 1)
+                }
+            }
+            sendStart()
             val guestIds = memberIds.filter { it != clientId }
+            if (guestIds.isNotEmpty()) {
+                val attempts = AtomicInteger(1)
+                matchStartFuture?.cancel(false)
+                matchStartFuture = scheduler.scheduleAtFixedRate(
+                    {
+                        if (!active.get() || attempts.getAndIncrement() >= 5) {
+                            matchStartFuture?.cancel(false)
+                            return@scheduleAtFixedRate
+                        }
+                        sendStart()
+                    },
+                    1200L,
+                    1200L,
+                    TimeUnit.MILLISECONDS
+                )
+            }
+
             val transport = object : HostTransport {
                 override fun sendToClient(clientId: String, type: String, payload: JSONObject) {
                     val encoded = MultiplayerCodec.encodeEnvelope(type, payload)
@@ -363,10 +477,11 @@ class OnlineMqttMatchmaker(
         isRoomHost = false
         val client = mqttClient ?: return
         ioExecutor.execute {
+            // Subscribe to room channels BEFORE sending HELLO so WELCOME/STATE are never missed
             runCatching {
-                client.unsubscribe(LOBBY_TOPIC)
                 client.subscribe("$ROOM_TOPIC_PREFIX$roomId/h2c/$clientId", 1)
                 client.subscribe("$ROOM_TOPIC_PREFIX$roomId/h2c/all", 1)
+                client.unsubscribe(LOBBY_TOPIC)
             }
             val transport = object : GuestTransport {
                 override fun send(type: String, payload: JSONObject) {
@@ -383,6 +498,7 @@ class OnlineMqttMatchmaker(
     }
 
     private fun publishRaw(topic: String, text: String, qos: Int = 0) {
+        if (!active.get()) return
         ioExecutor.execute {
             try {
                 val client = mqttClient ?: return@execute
@@ -401,6 +517,7 @@ class OnlineMqttMatchmaker(
     fun close() {
         if (!active.compareAndSet(true, false)) return
         val wasMatched = matched.get()
+        stopMatchStartBroadcast()
         scheduler.shutdownNow()
         ioExecutor.execute {
             try {
@@ -412,20 +529,27 @@ class OnlineMqttMatchmaker(
                             put("clientId", clientId)
                         }
                         runCatching {
-                            client.publish(LOBBY_TOPIC, MqttMessage(leave.toString().toByteArray(Charsets.UTF_8)))
+                            val msg = MqttMessage(leave.toString().toByteArray(Charsets.UTF_8)).apply {
+                                qos = 0
+                                isRetained = false
+                            }
+                            client.publish(LOBBY_TOPIC, msg)
                         }
                     }
-                    runCatching { client.disconnect(1000L) }
+                    runCatching { client.disconnect(800L) }
                 }
                 runCatching { client?.close() }
             } finally {
                 mqttClient = null
+                ioExecutor.shutdownNow()
             }
         }
     }
 
     companion object {
+        // Primary broker tried first twice before falling back so devices stay in the same lobby
         private val BROKER_URIS = listOf(
+            "ssl://broker.hivemq.com:8883",
             "ssl://broker.hivemq.com:8883",
             "ssl://broker.emqx.io:8883",
             "tcp://broker.hivemq.com:1883"

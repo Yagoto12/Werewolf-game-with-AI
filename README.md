@@ -1,4 +1,4 @@
-# Werewolf-game-with-AI（AI人狼ゲーム）
+# Werewolf Game with AI（AI人狼ゲーム）
 
 オンデバイスAI（**Gemma**）と一緒に遊べる Android 向け人狼ゲームアプリです。  
 1人プレイはもちろん、**NFC・Wi-Fi・Nearby Connections** を使ったローカルマルチプレイや、**5G/LTE オンライン野良マッチング（12C聴狂）**、AI同士の対戦を覗ける**観戦モード**に対応しています。
@@ -7,11 +7,11 @@
 
 ## インストール方法（Android）
 
-1. [GitHub Releases（最新版 v-x.8.0-beta）](https://github.com/Yagoto12/Werewolf-game-with-AI/releases/tag/v-x.8.0-beta) または下の直接リンクから **`app-debug.apk`** をダウンロードします。
-   - 直接ダウンロード: https://github.com/Yagoto12/Werewolf-game-with-AI/releases/download/v-x.8.0-beta/app-debug.apk
-2. ダウンロードした `app-debug.apk` をタップしてインストールします。
+1. [GitHub Releases（v1.0.0）](https://github.com/Yagoto12/Werewolf-game-with-AI/releases/tag/v1.0.0) または下の直接リンクから **`Werewolf-Game-with-AI.apk`** をダウンロードします。
+   - 直接ダウンロード: https://github.com/Yagoto12/Werewolf-game-with-AI/releases/download/v1.0.0/Werewolf-Game-with-AI.apk
+2. ダウンロードした `Werewolf-Game-with-AI.apk` をタップしてインストールします。
    - 初回インストール時に「提供元不明のアプリ」の許可を求められた場合は許可してください。
-   - **すでに本アプリをインストール済みの場合は、アンインストールせずにそのまま上書きアップデートできます。**
+   - **過去の版をインストール済みの場合は、アンインストールせずにそのまま上書きアップデートできます。**
 3. アプリ起動後、画面の案内に従ってAIモデルをダウンロードしてください（初回のみ）。
 
 ---
@@ -26,6 +26,8 @@
 | **6GB 〜 11GB** | 1人プレイ / 親機 / 子機 / オンライン親機 | Gemma 4 E2B |
 | **6GB 未満（3GB〜）** | **子機専用**（マルチプレイ・野良マッチ参加） | **Gemma 3 1B**（子機並列思考 ON/OFF 可） |
 
+> ※ 6GB以上の端末でも、オンライン野良マッチで親機になるには AI モデルの読み込み完了が必要です（読み込み中に入った場合でも、完了後に自動で親機候補へ切り替わります）。
+
 ---
 
 ## 主な機能・遊び方
@@ -39,9 +41,9 @@
   - 子機でも Gemma 3 1B（または E2B）が動く場合は、2〜4人のAI思考を並列で手伝います。
 
 ### 2. 5G/LTE オンライン野良マッチング（12C聴狂固定）
-- 専用サーバー不要の待ち合わせ方式で、外出先の 5G / LTE 回線から野良マッチに参加できます。
+- 専用サーバー不要の待ち合わせ方式（MQTT）で、外出先の 5G / LTE 回線から野良マッチに参加できます。
 - **開始条件**:
-  - 6GB以上の端末が1台以上あること（自動で親機に選出されます）
+  - 6GB以上の端末（モデル準備完了）が1台以上あること（自動で親機に選出されます）
   - **8人集まった時点で即時開始**（または待機人数に応じたタイマー：1人=3分 / 2〜4人=2分 / 5〜7人=1分半で強制開始）
 
 ### 3. 観戦モード
@@ -63,5 +65,14 @@
 
 ---
 
+## ビルド方法（開発者向け）
+
+```bash
+./gradlew testDebugUnitTest assembleDebug
+```
+
+---
+
 ## 現在のバージョン
-- **Version**: `x.8.0(Beta)` (`versionCode = 16`)　次期アップデートは手動でお願いします。
+- **Version**: `1.0.0` (`versionCode = 17`)　次期アップデートは手動でお願いします。
+- **APK ファイル名**: `Werewolf-Game-with-AI.apk`

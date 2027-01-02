@@ -261,6 +261,9 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
     private var dayMilestoneJob: Job? = null
     private var aiVotePrecomputeJob: Job? = null
     private var hostAutoStartJob: Job? = null
+    private var guestHandshakeRetryJob: Job? = null
+    private val guestWelcomeReceived = AtomicBoolean(false)
+    private val guestStateReceived = AtomicBoolean(false)
     private var nightChatJob: Job? = null
     private val nightAiChatJobs = java.util.Collections.synchronizedList(mutableListOf<Job>())
     private val logIdGen = AtomicLong(1L)
@@ -994,6 +997,11 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
         val canBeHost = !state.isSpectatorMode && state.canHostOrSolo && state.modelStatus is ModelStatus.Ready
         disconnectMultiplayer()
 
+        val initialMsg = if (!canBeHost && !state.isSpectatorMode && state.canHostOrSolo) {
+            "モデル読込中…完了後に親機候補になります（5G/LTE接続中）"
+        } else {
+            "5G/LTE オンライン野良マッチ（12C聴狂）へ接続中..."
+        }
         _uiState.update {
             it.copy(
                 multiplayerMode = MultiplayerMode.ONLINE_MATCH,
@@ -1005,7 +1013,7 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                 onlineLobbyHasHost = canBeHost,
                 onlineLobbyRemainingSeconds = 180,
                 onlineLobbyMemberNames = listOf(state.myPlayerName),
-                connectionStatusMessage = "5G/LTE オンライン野良マッチ（12C聴狂）へ接続中...",
+                connectionStatusMessage = initialMsg,
                 errorMessage = null
             )
         }
@@ -1058,14 +1066,29 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                     onlineAutoStartJob?.cancel()
                     onlineAutoStartJob = viewModelScope.launch {
                         if (expectedGuestIds.isNotEmpty()) {
-                            val deadline = System.currentTimeMillis() + 4500L
+                            val deadline = System.currentTimeMillis() + 12_000L
+                            var lastCount = -1
                             while (System.currentTimeMillis() < deadline &&
                                 connectedGuests.size < expectedGuestIds.size
                             ) {
+                                if (connectedGuests.size != lastCount) {
+                                    lastCount = connectedGuests.size
+                                    _uiState.update {
+                                        it.copy(
+                                            connectionStatusMessage = "マッチング成立！(部屋:$roomId) 子機の接続待ち (${connectedGuests.size}/${expectedGuestIds.size}人)..."
+                                        )
+                                    }
+                                }
                                 delay(250L)
                             }
+                            onlineMatchmaker?.stopMatchStartBroadcast()
                             if (connectedGuests.isEmpty()) {
-                                _uiState.update { it.copy(multiplayerMode = MultiplayerMode.SOLO) }
+                                _uiState.update {
+                                    it.copy(
+                                        multiplayerMode = MultiplayerMode.SOLO,
+                                        connectionStatusMessage = "子機の接続がタイムアウトしたため1人プレイで開始します"
+                                    )
+                                }
                             }
                         }
                         if (_uiState.value.phase == GamePhase.START) {
@@ -1087,16 +1110,35 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                             connectionStatusMessage = "マッチング成立！(部屋:$roomId / 子機) 親機へ接続中..."
                         )
                     }
-                    val s = _uiState.value
-                    transport.send(
-                        "HELLO",
+                    guestWelcomeReceived.set(false)
+                    guestStateReceived.set(false)
+                    guestHandshakeRetryJob?.cancel()
+                    val buildHello = {
+                        val s = _uiState.value
                         JSONObject().apply {
                             put("name", s.myPlayerName)
                             put("guestName", s.myPlayerName)
                             put("learning", AiLearningLogic.toJsonString(s.learning))
                             put("spectator", s.isSpectatorMode)
                         }
-                    )
+                    }
+                    transport.send("HELLO", buildHello())
+                    guestHandshakeRetryJob = viewModelScope.launch {
+                        repeat(4) { attempt ->
+                            delay(2500L)
+                            if (guestStateReceived.get() || _uiState.value.phase != GamePhase.START) {
+                                return@launch
+                            }
+                            if (!guestWelcomeReceived.get()) {
+                                _uiState.update {
+                                    it.copy(connectionStatusMessage = "親機へ再接続中… (${attempt + 2}/5)")
+                                }
+                                transport.send("HELLO", buildHello())
+                            } else {
+                                transport.send("SYNC_REQ", JSONObject())
+                            }
+                        }
+                    }
                 }
             },
             onHostIncoming = { senderClientId, type, payload ->
@@ -1151,6 +1193,10 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
         WerewolfHceService.currentPayloadJson = null
         onlineAutoStartJob?.cancel()
         onlineAutoStartJob = null
+        guestHandshakeRetryJob?.cancel()
+        guestHandshakeRetryJob = null
+        guestWelcomeReceived.set(false)
+        guestStateReceived.set(false)
         onlineMatchmaker?.close()
         onlineMatchmaker = null
         runCatching { hostServer?.broadcast("HOST_LEFT") }
@@ -1193,8 +1239,41 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
 
     private fun handleHostIncoming(clientId: String, type: String, payload: JSONObject) {
         when (type) {
+            "SYNC_REQ" -> {
+                val guest = connectedGuests[clientId] ?: return
+                val names = connectedGuests.values.map { it.name }
+                val merged = rebuildMergedLearningLocked() ?: _uiState.value.learning
+                hostServer?.sendToClient(clientId, "WELCOME", JSONObject().apply {
+                    put("hostName", _uiState.value.myPlayerName)
+                    put("viewerPlayerId", guest.playerId)
+                    put("assignedName", guest.name)
+                    put("mergedLearning", AiLearningLogic.toJsonString(merged))
+                    put("humanCount", 1 + names.size)
+                })
+                if (_uiState.value.phase != GamePhase.START) {
+                    pushStateToGuest(force = true)
+                }
+            }
+
             "HELLO" -> {
-                val isGuestSpectator = payload.optBoolean("spectator", false)
+                val existingGuest = connectedGuests[clientId]
+                if (existingGuest != null) {
+                    val names = connectedGuests.values.map { it.name }
+                    val merged = rebuildMergedLearningLocked() ?: _uiState.value.learning
+                    hostServer?.sendToClient(clientId, "WELCOME", JSONObject().apply {
+                        put("hostName", _uiState.value.myPlayerName)
+                        put("viewerPlayerId", existingGuest.playerId)
+                        put("assignedName", existingGuest.name)
+                        put("mergedLearning", AiLearningLogic.toJsonString(merged))
+                        put("humanCount", 1 + names.size)
+                    })
+                    if (_uiState.value.phase != GamePhase.START) {
+                        pushStateToGuest(force = true)
+                    }
+                    return
+                }
+                val gameAlreadyStarted = _uiState.value.phase != GamePhase.START
+                val isGuestSpectator = payload.optBoolean("spectator", false) || gameAlreadyStarted
                 val usedPlayerIds = connectedGuests.values.filter { !it.isSpectator }.map { it.playerId }.toSet()
                 val assignedId = if (isGuestSpectator) {
                     "${WerewolfRoster.SPECTATOR_ID_PREFIX}${spectatorSeq.getAndIncrement()}"
@@ -1256,6 +1335,9 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                         put("mergedLearning", AiLearningLogic.toJsonString(merged))
                         put("humanCount", 1 + names.size)
                     })
+                }
+                if (gameAlreadyStarted) {
+                    pushStateToGuest(force = true)
                 }
             }
 
@@ -1376,6 +1458,7 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
     private fun handleGuestIncoming(type: String, payload: JSONObject) {
         when (type) {
             "WELCOME" -> {
+                guestWelcomeReceived.set(true)
                 val hostName = payload.optString("hostName").ifEmpty { "親機" }
                 val viewerId = payload.optString("viewerPlayerId").ifBlank { WerewolfRoster.GUEST_PLAYER_ID }
                 val assignedName = payload.optString("assignedName").trim()
@@ -1460,6 +1543,9 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
             }
 
             "STATE" -> {
+                guestStateReceived.set(true)
+                guestHandshakeRetryJob?.cancel()
+                guestHandshakeRetryJob = null
                 val sync = MultiplayerCodec.decodeGuestState(payload)
                 _uiState.update { state ->
                     val viewerId = sync.viewerPlayerId
@@ -1947,6 +2033,7 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                         )
                     }
                     val s = _uiState.value
+                    onlineMatchmaker?.updateCanHost(!s.isSpectatorMode && s.canHostOrSolo)
                     if (s.isGuest && s.isGuestConnected && (!s.selectedModel.guestOnly || s.isGuestGemma31bEnabled)) {
                         guestClient?.send(
                             "WORKER_READY",
@@ -1971,6 +2058,7 @@ class WerewolfViewModel(application: Application) : AndroidViewModel(application
                             )
                         }
                         val s = _uiState.value
+                        onlineMatchmaker?.updateCanHost(!s.isSpectatorMode && s.canHostOrSolo)
                         if (s.isGuest && s.isGuestConnected && (!s.selectedModel.guestOnly || s.isGuestGemma31bEnabled)) {
                             guestClient?.send(
                                 "WORKER_READY",

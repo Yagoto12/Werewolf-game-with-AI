@@ -24,15 +24,31 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Build Debug APK
-        run: ./gradlew assembleDebug
+      - name: Run Unit Tests & Build APK
+        run: |
+          ./gradlew testDebugUnitTest assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk Werewolf-Game-with-AI.apk
 
       - name: Create Release and Upload APK
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v-x.8.0-beta
-          name: "x.8.0(Beta) - 5G/LTE野良マッチ(12C聴狂)・妖狐/聴狂人/共有者＆Gemma 3 1B子機"
-          body: "5G/LTE対応サーバーレス野良マッチング（12C聴狂固定・6GB以上親機自動選出・8人即開始・1人3分/2〜4人2分/5〜7人1分半強制開始） / 妖狐・聴狂人・共有者＆12C聴狂攻略データ追加 / 子機専用Gemma 3 1B(2〜4人並列思考/ON-OFF)＆確定まで送信中のみ表示 (versionCode=16 / 上書き更新対応)"
-          files: app/build/outputs/apk/debug/app-debug.apk
+          tag_name: v1.0.0
+          name: "v1.0.0 - Werewolf Game with AI（初版公開）"
+          body: |
+            ## 📥 インストール方法（Android）
+            1. 下の **Assets** から **`Werewolf-Game-with-AI.apk`** をダウンロードして開きます。
+            2. 初回のみ「提供元不明のアプリ」のインストールを許可してください。
+            3. **すでに本アプリをインストール済みの場合は、アンインストールせずそのまま上書き更新できます**（`versionCode=17`）。
+            4. 起動後、画面の案内に従ってAIモデルをダウンロードしてください（初回のみ）。
+
+            ## ✨ v1.0.0 の主な内容
+            - **5G/LTE オンライン野良マッチング（12C聴狂固定）**: 6GB以上の親機を自動選出し、8人即開始（1人3分 / 2〜4人2分 / 5〜7人1分半で強制開始）。
+            - **接続・マッチング安定化**: MQTT自動再購読、モデル読込完了後の親機昇格、`MATCH_START` 再送、子機 `HELLO`/`SYNC_REQ` 再送、接続待機時間の延長（12秒）を実装。
+            - **観戦モード**: 全役職の開示に加え、人狼・恋人それぞれの秘密チャットを両方閲覧可能。
+            - **12C聴狂＆全役職対応**: 村人 / 占い師 / 霊能者 / 狩人 / パン屋 / 共有者 / 人狼 / 狂人 / 聴狂人 / 妖狐 / 恋人。
+            - **初日夜開始（1人プレイ＆オンライン）**: 初日の夜は人狼による襲撃なしでスタート。
+            - **本物占い師の2日目朝CO徹底＆AI短文制限**: テンポよい議論と自然な推理を実現。
+            - **子機専用 Gemma 3 1B 対応**: 6GB未満の端末でも子機として参加・並列思考補助が可能（ON/OFF切替可）。
+          files: Werewolf-Game-with-AI.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
